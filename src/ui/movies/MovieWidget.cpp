@@ -916,6 +916,7 @@ void MovieWidget::saveInformation()
 
     m_savingWidget->show();
     if (movies.count() > 1) {
+        bool allSaved = true;
         int counter = 0;
         const int moviesToSave = qsizetype_to_int(movies.count());
 
@@ -928,7 +929,10 @@ void MovieWidget::saveInformation()
                 NotificationBox::instance()->progressBarProgress(
                     counter, moviesToSave, Constants::MovieWidgetProgressMessageId);
                 QApplication::processEvents();
-                movie->controller()->saveData(Manager::instance()->mediaCenterInterface());
+                if (!movie->controller()->saveData(Manager::instance()->mediaCenterInterface())) {
+                    allSaved = false;
+                    continue;
+                }
                 movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
                 if (m_movie == movie) {
                     updateMovieInfo();
@@ -936,18 +940,26 @@ void MovieWidget::saveInformation()
             }
         }
         NotificationBox::instance()->hideProgressBar(Constants::MovieWidgetProgressMessageId);
-        NotificationBox::instance()->showSuccess(tr("Movies Saved"));
+        if (allSaved) {
+            NotificationBox::instance()->showSuccess(tr("Movies Saved"));
+        } else {
+            NotificationBox::instance()->showError(tr("Could not save metadata for some movies."));
+        }
     } else {
         const int id = NotificationBox::instance()->showMessage(tr("Saving movie..."));
-        m_movie->controller()->saveData(Manager::instance()->mediaCenterInterface());
-        m_movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
-        updateMovieInfo();
+        const bool saved = m_movie->controller()->saveData(Manager::instance()->mediaCenterInterface());
         NotificationBox::instance()->removeMessage(id);
-        NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_movie->title()));
+        if (saved) {
+            m_movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
+            updateMovieInfo();
+            NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_movie->title()));
+        } else {
+            NotificationBox::instance()->showError(tr("Could not save movie metadata."));
+        }
     }
     setEnabledTrue();
     m_savingWidget->hide();
-    ui->buttonRevert->setVisible(false);
+    ui->buttonRevert->setVisible(m_movie->hasChanged());
 }
 
 /**
@@ -959,6 +971,7 @@ void MovieWidget::saveAll()
     setDisabledTrue();
     m_savingWidget->show();
 
+    bool allSaved = true;
     int counter = 0;
     int moviesToSave = 0;
     for (Movie* movie : Manager::instance()->movieModel()->movies()) {
@@ -978,7 +991,10 @@ void MovieWidget::saveAll()
             NotificationBox::instance()->progressBarProgress(
                 counter, moviesToSave, Constants::MovieWidgetProgressMessageId);
             QApplication::processEvents();
-            movie->controller()->saveData(Manager::instance()->mediaCenterInterface());
+            if (!movie->controller()->saveData(Manager::instance()->mediaCenterInterface())) {
+                allSaved = false;
+                continue;
+            }
             movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
             if (m_movie == movie) {
                 updateMovieInfo();
@@ -988,8 +1004,12 @@ void MovieWidget::saveAll()
     setEnabledTrue();
     m_savingWidget->hide();
     NotificationBox::instance()->hideProgressBar(Constants::MovieWidgetProgressMessageId);
-    NotificationBox::instance()->showSuccess(tr("All Movies Saved"));
-    ui->buttonRevert->setVisible(false);
+    if (allSaved) {
+        NotificationBox::instance()->showSuccess(tr("All Movies Saved"));
+    } else {
+        NotificationBox::instance()->showError(tr("Could not save metadata for some movies."));
+    }
+    ui->buttonRevert->setVisible(m_movie != nullptr && m_movie->hasChanged());
 }
 
 /// \brief Revert changes for current movie
