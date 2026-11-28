@@ -17,7 +17,7 @@ using namespace mediaelch::scraper;
 
 TEST_CASE("TheTvDb does not create an episode thumbnail URL when no image exists", "[episode][TheTvDb][parser]")
 {
-    TvShowEpisode episode({}, nullptr);
+    TvShowEpisode episode;
     TheTvDbEpisodeParser parser(episode, SeasonOrder::Aired);
     parser.parseInfos(QJsonObject{});
 
