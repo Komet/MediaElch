@@ -128,10 +128,11 @@ private:
     QRegularExpressionMatchIterator m_matches;
 };
 
-bool hasOnlySeasonlessEpisodes(const QVector<EpisodeListParser::Result>& episodes)
+template<typename Episode>
+bool hasOnlySeasonlessEpisodes(const QVector<Episode>& episodes)
 {
     return !episodes.isEmpty()
-           && std::all_of(episodes.cbegin(), episodes.cend(), [](const EpisodeListParser::Result& episode) {
+           && std::all_of(episodes.cbegin(), episodes.cend(), [](const Episode& episode) {
                   return episode.seasonNumber == SeasonNumber::NoSeason;
               });
 }
