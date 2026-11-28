@@ -8,6 +8,7 @@
 #include <QXmlStreamWriter>
 
 class Ratings;
+struct Poster;
 
 namespace mediaelch {
 namespace kodi {

@@ -1,6 +1,7 @@
 #include "media_center/kodi/KodiXmlWriter.h"
 
 #include "Version.h"
+#include "data/Poster.h"
 #include "data/Rating.h"
 
 #include <QByteArray>
