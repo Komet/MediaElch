@@ -10,6 +10,9 @@
 class TvShowCommonWidgets
 {
 public:
+    /// \brief Returns the Fanart.tv image types requested by the selected show details.
+    static QSet<ImageType> fanartImageTypes(const QSet<ShowScraperInfo>& details);
+
     /// \brief Enables/disables the episode/show info boxes
     /// \details Does so to reflect what the given scraper supports and what the user saved.
     static void toggleInfoBoxesForScraper(const mediaelch::scraper::TvScraper& scraper,

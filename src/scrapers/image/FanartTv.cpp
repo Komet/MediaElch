@@ -532,8 +532,9 @@ void FanartTv::onLoadAllTvShowDataFinished()
         for (const auto type : types) {
             posters.insert(type, parseTvShowData(msg, type));
         }
+    } else {
+        qCWarning(generic) << "[FanartTv] Failed to load TV show images:" << reply->errorString();
     }
-    reply->deleteLater();
     emit sigTvShowImagesLoaded(show, posters);
 }
 

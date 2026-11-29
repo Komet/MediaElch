@@ -559,8 +559,6 @@ void TvShowMultiScrapeDialog::onScrapingFinished()
 
 void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details)
 {
-    Q_UNUSED(details);
-
     if (show != m_currentShow) {
         qCCritical(generic) << "[TvShowMultiScrapeDialog] TV show has changed mid-scrape-process!";
         return;
@@ -573,16 +571,10 @@ void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo>
 
     logToUser(tr("Finished scraping details of TV show \"%1\".").arg(show->title()));
 
-    QSet<ImageType> types = {
-        ImageType::TvShowClearArt,
-        ImageType::TvShowLogos,
-        ImageType::TvShowCharacterArt,
-        ImageType::TvShowThumb,
-        ImageType::TvShowSeasonThumb,
-    };
+    const QSet<ImageType> types = TvShowCommonWidgets::fanartImageTypes(details);
 
-    if (show->tvdbId().isValid() && details.contains(ShowScraperInfo::ExtraArts)) {
-        logToUser(tr("Start loading extra fanart from TheTvDb for TV show with ID \"%1\".") //
+    if (show->tvdbId().isValid() && !types.isEmpty()) {
+        logToUser(tr("Start loading images from Fanart.tv for TV show with ID \"%1\".") //
                 .arg(show->tvdbId().toString()));
         connect(Manager::instance()->fanartTv(),
             &mediaelch::scraper::ImageProvider::sigTvShowImagesLoaded,
@@ -592,6 +584,9 @@ void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo>
         Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, m_currentLanguage);
 
     } else {
+        if (!types.isEmpty() && !show->tvdbId().isValid()) {
+            qCWarning(generic) << "[TvShowMultiScrapeDialog] Cannot load Fanart.tv images without a TVDB ID";
+        }
         onLoadDone(show, {});
     }
 }
@@ -614,8 +609,12 @@ void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<P
         downloadsSize++;
     }
 
-    if (!show->banners().isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Banner)) {
-        addDownload(ImageType::TvShowBanner, show->banners().at(0).originalUrl, show);
+    const auto fanartBanners = posters.value(ImageType::TvShowBanner);
+    if (m_showDetailsToLoad.contains(ShowScraperInfo::Banner)
+        && (!show->banners().isEmpty() || !fanartBanners.isEmpty())) {
+        addDownload(ImageType::TvShowBanner,
+            !show->banners().isEmpty() ? show->banners().at(0).originalUrl : fanartBanners.at(0).originalUrl,
+            show);
         downloadsSize++;
     }
 
@@ -635,7 +634,7 @@ void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<P
                    && !it.value().isEmpty()) {
             addDownload(ImageType::TvShowLogos, it.value().at(0).originalUrl, show);
             downloadsSize++;
-        } else if (m_showDetailsToLoad.contains(ShowScraperInfo::ExtraArts) && it.key() == ImageType::TvShowThumb
+        } else if (m_showDetailsToLoad.contains(ShowScraperInfo::Thumb) && it.key() == ImageType::TvShowThumb
                    && !it.value().isEmpty()) {
             addDownload(ImageType::TvShowThumb, it.value().at(0).originalUrl, show);
             downloadsSize++;

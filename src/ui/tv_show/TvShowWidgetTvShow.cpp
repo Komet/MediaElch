@@ -12,6 +12,7 @@
 #include "ui/image/ImageDialog.h"
 #include "ui/main/MainWindow.h"
 #include "ui/notifications/NotificationBox.h"
+#include "ui/tv_show/TvShowCommonWidgets.h"
 #include "ui/tv_show/TvShowSearch.h"
 #include "ui/tv_show/TvTunesDialog.h"
 
@@ -543,15 +544,9 @@ void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> deta
         show->fillMissingEpisodes();
     }
 
-    QSet<ImageType> types{
-        ImageType::TvShowClearArt,
-        ImageType::TvShowLogos,
-        ImageType::TvShowCharacterArt,
-        ImageType::TvShowThumb,
-        ImageType::TvShowSeasonThumb,
-    };
+    const QSet<ImageType> types = TvShowCommonWidgets::fanartImageTypes(details);
 
-    if (show->tvdbId().isValid() && !types.isEmpty() && details.contains(ShowScraperInfo::ExtraArts)) {
+    if (show->tvdbId().isValid() && !types.isEmpty()) {
         connect(Manager::instance()->fanartTv(),
             &mediaelch::scraper::ImageProvider::sigTvShowImagesLoaded,
             this,
@@ -559,6 +554,9 @@ void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> deta
             Qt::UniqueConnection);
         Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, locale);
     } else {
+        if (!types.isEmpty() && !show->tvdbId().isValid()) {
+            qCWarning(generic) << "[TvShowWidgetTvShow] Cannot load Fanart.tv images without a TVDB ID";
+        }
         QMap<ImageType, QVector<Poster>> map;
         onLoadDone(show, map);
     }
@@ -609,11 +607,13 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
         }
     }
 
-    if (!show->banners().isEmpty() && show->infosToLoad().contains(ShowScraperInfo::Banner)) {
+    const auto fanartBanners = posters.value(ImageType::TvShowBanner);
+    if (show->infosToLoad().contains(ShowScraperInfo::Banner)
+        && (!show->banners().isEmpty() || !fanartBanners.isEmpty())) {
         emit sigSetActionSaveEnabled(false, MainWidgets::TvShows);
         DownloadManagerElement d;
         d.imageType = ImageType::TvShowBanner;
-        d.url = show->banners().at(0).originalUrl;
+        d.url = !show->banners().isEmpty() ? show->banners().at(0).originalUrl : fanartBanners.at(0).originalUrl;
         d.show = show;
         m_imageDownloadManager->addDownload(d);
         downloadsSize++;

@@ -125,8 +125,6 @@ void TvShow::clear(QSet<ShowScraperInfo> infos)
     if (infos.contains(ShowScraperInfo::ExtraArts)) {
         m_images.insert(ImageType::TvShowLogos, QByteArray());
         m_hasImageChanged.insert(ImageType::TvShowLogos, false);
-        m_images.insert(ImageType::TvShowThumb, QByteArray());
-        m_hasImageChanged.insert(ImageType::TvShowThumb, false);
         m_images.insert(ImageType::TvShowClearArt, QByteArray());
         m_hasImageChanged.insert(ImageType::TvShowClearArt, false);
         m_images.insert(ImageType::TvShowCharacterArt, QByteArray());
@@ -134,6 +132,10 @@ void TvShow::clear(QSet<ShowScraperInfo> infos)
         m_imagesToRemove.remove(ImageType::TvShowLogos);
         m_imagesToRemove.remove(ImageType::TvShowClearArt);
         m_imagesToRemove.remove(ImageType::TvShowCharacterArt);
+    }
+    if (infos.contains(ShowScraperInfo::Thumb)) {
+        m_images.insert(ImageType::TvShowThumb, QByteArray());
+        m_hasImageChanged.insert(ImageType::TvShowThumb, false);
         m_imagesToRemove.remove(ImageType::TvShowThumb);
     }
     if (infos.contains(ShowScraperInfo::ExtraFanarts)) {

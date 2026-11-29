@@ -4,6 +4,24 @@
 #include "settings/Settings.h"
 #include "ui/small_widgets/MyCheckBox.h"
 
+QSet<ImageType> TvShowCommonWidgets::fanartImageTypes(const QSet<ShowScraperInfo>& details)
+{
+    QSet<ImageType> types;
+    if (details.contains(ShowScraperInfo::ExtraArts)) {
+        types << ImageType::TvShowClearArt << ImageType::TvShowLogos << ImageType::TvShowCharacterArt;
+    }
+    if (details.contains(ShowScraperInfo::Thumb)) {
+        types << ImageType::TvShowThumb;
+    }
+    if (details.contains(ShowScraperInfo::SeasonThumb)) {
+        types << ImageType::TvShowSeasonThumb;
+    }
+    if (details.contains(ShowScraperInfo::Banner)) {
+        types << ImageType::TvShowBanner;
+    }
+    return types;
+}
+
 void TvShowCommonWidgets::toggleInfoBoxesForScraper(const mediaelch::scraper::TvScraper& scraper,
     TvShowUpdateType type,
     QGroupBox* showInfosGroupBox,
@@ -27,7 +45,8 @@ void TvShowCommonWidgets::toggleInfoBoxesForScraper(const mediaelch::scraper::Tv
         const auto& showCheckBoxes = showInfosGroupBox->findChildren<MyCheckBox*>();
         for (auto* box : showCheckBoxes) {
             const auto detail = ShowScraperInfo(box->myData().toInt());
-            const bool supported = meta.supportedShowDetails.contains(detail);
+            const bool supported =
+                meta.supportedShowDetails.contains(detail) || !fanartImageTypes({detail}).isEmpty();
             box->setChecked(showInfos.contains(detail) && supported);
             box->setEnabled(enableShow && supported);
         }
