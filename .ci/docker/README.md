@@ -31,12 +31,15 @@ to <https://hub.docker.com/repository/docker/mediaelch/mediaelch-ci-win>
 ```sh
 cd ./.ci/docker
 # Build Image
-docker build -t mediaelch/mediaelch-ci-win:qt5 -f Dockerfile.ci.qt5.windows .
-docker build -t mediaelch/mediaelch-ci-win:qt6 -f Dockerfile.ci.qt6.windows .
+docker build --pull --no-cache -t mediaelch/mediaelch-ci-win:qt5 -f Dockerfile.ci.qt5.windows .
+docker build --pull --no-cache -t mediaelch/mediaelch-ci-win:qt6 -f Dockerfile.ci.qt6.windows .
 # Push
 docker push mediaelch/mediaelch-ci-win:qt5
 docker push mediaelch/mediaelch-ci-win:qt6
 ```
+
+MXE tracks the latest upstream revision. Use `--no-cache` to refresh its checkout;
+`--pull` alone only refreshes the Debian base image.
 
 The image is updated automatically by two
 [Jenkins](../jenkins/BuildDockerMxeImageQt5.groovy)
