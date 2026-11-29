@@ -52,7 +52,11 @@
           <widget class="QComboBox" name="comboScraper"/>
          </item>
          <item>
-          <widget class="MyLineEdit" name="searchString"/>
+          <widget class="MyLineEdit" name="searchString">
+           <property name="toolTip">
+            <string>Enter a movie title and press Enter to search with the selected provider.</string>
+           </property>
+          </widget>
          </item>
         </layout>
        </item>

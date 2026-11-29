@@ -54,4 +54,25 @@ TEST_CASE("TmdbTv returns valid search results", "[tv][TmdbTv][search]")
         CHECK(scraperResults[0].identifier.str() == "90669");
         CHECK(scraperResults[0].released == QDate(2022, 11, 17));
     }
+
+    SECTION("Search by numeric TMDB ID returns the show")
+    {
+        ShowSearchJob::Config config{"195927", Locale::English};
+        auto* searchJob = new TmdbTvShowSearchJob(getTmdbApi(), config);
+        const auto scraperResults = test::searchTvScraperSync(searchJob).first;
+
+        REQUIRE(scraperResults.size() == 1);
+        CHECK(scraperResults[0].identifier.str() == "195927");
+    }
+
+    SECTION("Search by show name containing an asterisk")
+    {
+        ShowSearchJob::Config config{"*Simpsons", Locale::English};
+        auto* searchJob = new TmdbTvShowSearchJob(getTmdbApi(), config);
+        const auto scraperResults = test::searchTvScraperSync(searchJob).first;
+
+        REQUIRE_FALSE(scraperResults.empty());
+        CHECK(scraperResults[0].title == "The Simpsons");
+        CHECK(scraperResults[0].identifier.str() == "456");
+    }
 }

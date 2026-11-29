@@ -707,7 +707,7 @@ void TvShowWidgetEpisode::onStartScraperSearch()
     // but we can't pass "nullptr", because otherwise there won't be a modal.
     auto* searchWidget = new TvShowSearch(MainWindow::instance());
     searchWidget->setSearchType(TvShowType::Episode);
-    searchWidget->execWithSearch(m_episode->showTitle());
+    searchWidget->execWithSearch(m_episode->showTitle(), m_episode->tvShow()->tmdbId());
 
     if (searchWidget->result() == QDialog::Accepted) {
         onSetEnabled(false);

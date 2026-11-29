@@ -513,7 +513,7 @@ void TvShowWidgetTvShow::onStartScraperSearch()
     // but we can't pass "nullptr", because otherwise there won't be a modal.
     auto* searchWidget = new TvShowSearch(MainWindow::instance());
     searchWidget->setSearchType(TvShowType::TvShow);
-    searchWidget->execWithSearch(m_show->title());
+    searchWidget->execWithSearch(m_show->title(), m_show->tmdbId());
 
     const int result = searchWidget->result();
     const mediaelch::scraper::ShowIdentifier identifier(searchWidget->showIdentifier());
