@@ -125,8 +125,6 @@ void TvShow::clear(QSet<ShowScraperInfo> infos)
     if (infos.contains(ShowScraperInfo::ExtraArts)) {
         m_images.insert(ImageType::TvShowLogos, QByteArray());
         m_hasImageChanged.insert(ImageType::TvShowLogos, false);
-        m_images.insert(ImageType::TvShowThumb, QByteArray());
-        m_hasImageChanged.insert(ImageType::TvShowThumb, false);
         m_images.insert(ImageType::TvShowClearArt, QByteArray());
         m_hasImageChanged.insert(ImageType::TvShowClearArt, false);
         m_images.insert(ImageType::TvShowCharacterArt, QByteArray());
@@ -134,6 +132,10 @@ void TvShow::clear(QSet<ShowScraperInfo> infos)
         m_imagesToRemove.remove(ImageType::TvShowLogos);
         m_imagesToRemove.remove(ImageType::TvShowClearArt);
         m_imagesToRemove.remove(ImageType::TvShowCharacterArt);
+    }
+    if (infos.contains(ShowScraperInfo::Thumb)) {
+        m_images.insert(ImageType::TvShowThumb, QByteArray());
+        m_hasImageChanged.insert(ImageType::TvShowThumb, false);
         m_imagesToRemove.remove(ImageType::TvShowThumb);
     }
     if (infos.contains(ShowScraperInfo::ExtraFanarts)) {
@@ -258,13 +260,13 @@ bool TvShow::loadData(MediaCenterInterface* mediaCenterInterface, bool reloadFro
     }
     m_infoLoaded = infoLoaded;
     m_infoFromNfoLoaded = infoLoaded && reloadFromNfo;
-    setChanged(false);
 
     m_hasImage.clear();
     m_hasImage.insert(ImageType::TvShowExtraFanart, !mediaCenterInterface->extraFanartNames(this).isEmpty());
     for (const auto imageType : TvShow::imageTypes()) {
         m_hasImage.insert(imageType, !mediaCenterInterface->imageFileName(this, imageType).isEmpty());
     }
+    setChanged(false);
 
     return infoLoaded;
 }
@@ -282,6 +284,11 @@ bool TvShow::saveData(MediaCenterInterface* mediaCenterInterface)
     }
 
     if (saved) {
+        for (const auto imageType : imageTypes()) {
+            m_hasImage.insert(imageType, !mediaCenterInterface->imageFileName(this, imageType).isEmpty());
+        }
+        m_hasImage.insert(ImageType::TvShowExtraFanart, !mediaCenterInterface->extraFanartNames(this).isEmpty());
+        m_imagesToRemove.clear();
         setSyncNeeded(true);
         setChanged(false);
         clearImages();
@@ -329,7 +336,10 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
                 episode->setCertification(certification);
             }
 
-            clearEpisodes(job->config().details, loadNew);
+            if (job->hasError()) {
+                qCWarning(generic) << "[TvShow] Error loading episodes:" << job->errorString()
+                                   << job->errorText();
+            }
             scraper::copyDetailsToShowEpisodes(*this, scrapedEpisodes, loadNew, job->config().details);
 
             // Update the TV show's episodes in the database after new details have been merged.
@@ -352,7 +362,13 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
     };
 
     const auto onShowLoaded = [this, updateType, loadEpisodes](scraper::ShowScrapeJob* job) {
-        clear(job->config().details);
+        auto details = job->config().details;
+        if (details.contains(ShowScraperInfo::Title) && job->tvShow().title().isEmpty()) {
+            qCWarning(generic) << "[TvShow] Scraper returned an empty title; retaining existing title for" << dir()
+                               << job->errorString();
+            details.remove(ShowScraperInfo::Title);
+        }
+        clear(details);
 
         // Map according to advanced settings
         const QStringList genres = helper::mapGenre(job->tvShow().genres());
@@ -363,7 +379,7 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
         job->tvShow().setNetworks(networks);
         job->tvShow().setCertification(certification);
 
-        scraper::copyDetailsToShow(*this, job->tvShow(), job->config().details);
+        scraper::copyDetailsToShow(*this, job->tvShow(), details);
         if (isEpisodeUpdateType(updateType)) {
             loadEpisodes();
         } else {
@@ -1293,6 +1309,7 @@ void TvShow::setImage(ImageType imageType, QByteArray image)
 {
     m_images.insert(imageType, image);
     m_hasImageChanged.insert(imageType, true);
+    m_imagesToRemove.remove(imageType);
     setChanged(true);
 }
 
@@ -1307,6 +1324,12 @@ void TvShow::setSeasonImage(SeasonNumber season, ImageType imageType, QByteArray
         m_hasSeasonImageChanged.insert(season, QMap<ImageType, bool>());
     }
     m_hasSeasonImageChanged[season].insert(imageType, true);
+    if (m_imagesToRemove.contains(imageType)) {
+        m_imagesToRemove[imageType].removeAll(season);
+        if (m_imagesToRemove[imageType].isEmpty()) {
+            m_imagesToRemove.remove(imageType);
+        }
+    }
     setChanged(true);
 }
 
@@ -1403,6 +1426,15 @@ void TvShow::setTop250(int top250)
 
 bool TvShow::hasImage(ImageType type)
 {
+    if (m_hasImageChanged.value(type, false)) {
+        return !m_images.value(type).isEmpty();
+    }
+    if (m_imagesToRemove.contains(type)) {
+        return false;
+    }
+    if (type == ImageType::TvShowExtraFanart && !m_extraFanartImagesToAdd.isEmpty()) {
+        return true;
+    }
     return m_hasImage.value(type, false);
 }
 

@@ -2,6 +2,7 @@
 
 #include "globals/Manager.h"
 #include "log/Log.h"
+#include "scrapers/image/FanartTv.h"
 #include "scrapers/tv_show/ShowMerger.h"
 #include "scrapers/tv_show/imdb/ImdbTv.h"
 #include "scrapers/tv_show/imdb/ImdbTvShowScrapeJob.h"
@@ -116,6 +117,15 @@ ShowScrapeJob::Config CustomShowScrapeJob::configFor(const QString& scraperId, c
     scraperConfig.identifier = id;
 
     auto detailsForScraper = mediaelch::listToSet(m_customConfig.scraperForShowDetails.keys(scraperId));
+    if (scraperId == TmdbTv::ID) {
+        const auto fanartDetails = m_customConfig.scraperForShowDetails.keys(FanartTv::ID);
+        for (ShowScraperInfo detail : fanartDetails) {
+            if (detail == ShowScraperInfo::Poster || detail == ShowScraperInfo::Fanart
+                || detail == ShowScraperInfo::SeasonPoster) {
+                detailsForScraper.insert(detail);
+            }
+        }
+    }
     detailsForScraper.intersect(scraperConfig.details);
     scraperConfig.details = std::move(detailsForScraper);
 

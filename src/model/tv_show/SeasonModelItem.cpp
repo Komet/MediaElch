@@ -3,6 +3,8 @@
 #include "data/tv_show/TvShow.h"
 #include "data/tv_show/TvShowEpisode.h"
 #include "globals/Globals.h"
+#include "globals/Manager.h"
+#include "media_center/MediaCenterInterface.h"
 #include "model/tv_show/EpisodeModelItem.h"
 #include "model/tv_show/TvShowModelItem.h"
 
@@ -144,6 +146,22 @@ QVariant SeasonModelItem::data(int column) const
         return conversionOk && m_tvShow->hasNewEpisodesInSeason(season);
     }
     case 4: return m_tvShow->syncNeeded();
+    case 101:
+    case 102:
+    case 104:
+    case 106: {
+        const ImageType type = column == 101 ? ImageType::TvShowSeasonBanner
+                               : column == 102 ? ImageType::TvShowSeasonPoster
+                               : column == 104 ? ImageType::TvShowSeasonBackdrop
+                                               : ImageType::TvShowSeasonThumb;
+        if (m_tvShow->seasonImageHasChanged(m_seasonNumber, type)) {
+            return !m_tvShow->seasonImage(m_seasonNumber, type).isEmpty();
+        }
+        if (m_tvShow->imagesToRemove().value(type).contains(m_seasonNumber)) {
+            return false;
+        }
+        return !Manager::instance()->mediaCenterInterfaceTvShow()->imageFileName(m_tvShow, type, m_seasonNumber).isEmpty();
+    }
     }
 
     return {};

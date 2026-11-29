@@ -18,10 +18,13 @@ public:
     createFor(scraper::TvScraper* scraper, scraper::ShowIdentifier id, Locale locale);
 
 public:
-    explicit TvShowPreviewAdapter(scraper::ShowScrapeJob* scrapeJob) : m_scrapeJob{scrapeJob} {}
+    TvShowPreviewAdapter(scraper::ShowScrapeJob* scrapeJob, worker::Job* previewJob) :
+        m_scrapeJob{scrapeJob}, m_previewJob{previewJob}
+    {
+    }
     ~TvShowPreviewAdapter() override;
 
-    ELCH_NODISCARD worker::Job* scrapeJob() override { return m_scrapeJob.data(); }
+    ELCH_NODISCARD worker::Job* scrapeJob() override { return m_previewJob.data(); }
 
     ELCH_NODISCARD QString title() override
     {
@@ -35,18 +38,11 @@ public:
         return m_scrapeJob->tvShow().overview();
     }
 
-    ELCH_NODISCARD Poster poster() override
-    {
-        MediaElch_Expects(m_scrapeJob != nullptr);
-        if (!m_scrapeJob->tvShow().posters().isEmpty()) {
-            return m_scrapeJob->tvShow().posters().first();
-        } else {
-            return {};
-        }
-    }
+    ELCH_NODISCARD Poster poster() override;
 
 private:
     QPointer<scraper::ShowScrapeJob> m_scrapeJob{nullptr};
+    QPointer<worker::Job> m_previewJob{nullptr};
 };
 
 } // namespace mediaelch

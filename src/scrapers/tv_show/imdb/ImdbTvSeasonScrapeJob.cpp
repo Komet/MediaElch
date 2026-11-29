@@ -100,6 +100,10 @@ void ImdbTvSeasonScrapeJob::gatherAndLoadEpisodes(QList<SeasonNumber> seasonsToL
             return;
         }
         QMap<EpisodeNumber, ImdbId> episodesForSeason = ImdbTvSeasonParser::parseEpisodeIds(html, nextSeason.toInt());
+        if (episodesForSeason.isEmpty()) {
+            qCWarning(generic) << "[ImdbTvSeasonScrapeJob] No episode IDs found for season"
+                               << nextSeason.toInt() << "of show" << m_showId;
+        }
         auto ids = episodeIds;
         ids.insert(nextSeason, episodesForSeason);
         gatherAndLoadEpisodes(seasonsToLoad, ids);

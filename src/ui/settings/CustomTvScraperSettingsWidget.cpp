@@ -4,9 +4,11 @@
 #include "globals/Manager.h"
 #include "log/Log.h"
 #include "scrapers/ScraperInfos.h"
+#include "scrapers/image/FanartTv.h"
 #include "scrapers/tv_show/custom/CustomTvScraper.h"
 #include "scrapers/tv_show/omdb/OmdbTv.h"
 #include "settings/Settings.h"
+#include "ui/tv_show/TvShowCommonWidgets.h"
 
 CustomTvScraperSettingsWidget::CustomTvScraperSettingsWidget(QWidget* parent) :
     QWidget(parent), ui(new Ui::CustomTvScraperSettingsWidget)
@@ -170,6 +172,12 @@ QComboBox* CustomTvScraperSettingsWidget::comboForTvScraperInfo(ShowScraperInfo 
             box->setItemData(0, infoInt, Qt::UserRole + 1);
             ++scraperCount;
         }
+    }
+
+    if (!TvShowCommonWidgets::fanartImageTypes({info}).isEmpty()) {
+        box->addItem("Fanart.tv", mediaelch::scraper::FanartTv::ID);
+        box->setItemData(0, infoInt, Qt::UserRole + 1);
+        ++scraperCount;
     }
 
     if (scraperCount == 0) {
