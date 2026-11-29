@@ -40,6 +40,13 @@ void CustomSeasonScrapeJob::doStart()
 
 void CustomSeasonScrapeJob::onTmdbShowLoaded(ShowScrapeJob* job)
 {
+    if (job->hasError()) {
+        setScraperError(job->scraperError());
+        job->deleteLater();
+        emitFinished();
+        return;
+    }
+
     const QStringList showScrapersToUse = m_customConfig.scraperForShowDetails.values();
     const QStringList episodeScrapersToUse = m_customConfig.scraperForEpisodeDetails.values();
 
@@ -50,6 +57,7 @@ void CustomSeasonScrapeJob::onTmdbShowLoaded(ShowScrapeJob* job)
     const bool loadOmdb = job->tvShow().imdbId().isValid()
                           && (showScrapersToUse.contains(OmdbTv::ID) || episodeScrapersToUse.contains(OmdbTv::ID));
 
+    m_loadCounter = 1;
     if (loadTmdb) {
         ++m_loadCounter;
     }
@@ -70,7 +78,17 @@ void CustomSeasonScrapeJob::onTmdbShowLoaded(ShowScrapeJob* job)
         loadWithScraper(OmdbTv::ID, ShowIdentifier(job->tvShow().imdbId()));
     }
 
+    if (!job->tvShow().imdbId().isValid()
+        && (!configFor(ImdbTv::ID, {}).details.isEmpty() || !configFor(OmdbTv::ID, {}).details.isEmpty())) {
+        qCWarning(generic) << "[CustomSeasonScrapeJob] TMDB did not provide an IMDb ID for"
+                           << config().showIdentifier;
+        ScraperError error;
+        error.error = ScraperError::Type::ConfigError;
+        error.message = tr("TMDB did not provide an IMDb ID for this TV show.");
+        setScraperError(error);
+    }
     job->deleteLater();
+    decreaseCounterAndCheckIfFinished();
 }
 
 void CustomSeasonScrapeJob::loadWithScraper(const QString& scraperId, const ShowIdentifier& identifier)
@@ -91,6 +109,11 @@ void CustomSeasonScrapeJob::loadWithScraper(const QString& scraperId, const Show
 
     auto* scrapeJob = scraper->loadSeasons(scraperConfig);
     connect(scrapeJob, &SeasonScrapeJob::loadFinished, this, [this](SeasonScrapeJob* job) {
+        if (job->hasError()) {
+            qCWarning(generic) << "[CustomSeasonScrapeJob] Episode scraper failed:" << job->errorString()
+                               << job->errorText();
+            setScraperError(job->scraperError());
+        }
         {
             // locking to avoid concurrent access to m_episodes
             // FIXME: We're not multithreaded here!

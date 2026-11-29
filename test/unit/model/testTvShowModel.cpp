@@ -1,6 +1,7 @@
 #include "test/test_helpers.h"
 
 #include "data/tv_show/TvShow.h"
+#include "data/tv_show/TvShowEpisode.h"
 #include "model/TvShowModel.h"
 #include "scrapers/tv_show/empty/EmptyTvScraper.h"
 
@@ -97,4 +98,33 @@ TEST_CASE("Scraping a TV show preserves its title when the scraper returns an em
     CHECK(show.title() == expectedTitle);
     CHECK(show.originalTitle() == expectedOriginalTitle);
     CHECK(show.overview() == "New overview");
+}
+
+TEST_CASE("TV show artwork status updates for shows, seasons and episodes", "[model][tv_show]")
+{
+    TvShow show;
+    TvShowEpisode episode;
+    episode.setSeason(SeasonNumber(1));
+    episode.setEpisode(EpisodeNumber(1));
+    episode.setShow(&show);
+    show.addEpisode(&episode);
+    TvShowModel model;
+    model.appendShow(&show);
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
+    QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
+
+    const QModelIndex showIndex = model.index(0, 0);
+    const QModelIndex seasonIndex = model.index(0, 0, showIndex);
+    const QModelIndex episodeIndex = model.index(0, 0, seasonIndex);
+    show.setImage(ImageType::TvShowPoster, QByteArray("poster"));
+    CHECK(showIndex.data(TvShowRoles::HasPoster).toBool());
+    REQUIRE_FALSE(changes.isEmpty());
+    CHECK(changes.last().at(1).value<QModelIndex>().column() == model.columnCount() - 1);
+
+    show.setSeasonImage(SeasonNumber(1), ImageType::TvShowSeasonPoster, QByteArray("season"));
+    CHECK(seasonIndex.data(TvShowRoles::HasPoster).toBool());
+    episode.setThumbnailImage(QByteArray("episode"));
+    CHECK(episodeIndex.data(TvShowRoles::HasThumb).toBool());
+    CHECK(model.index(0, 1, seasonIndex).data(Qt::DecorationRole).isValid() == false);
+    CHECK(model.index(0, 4, seasonIndex).data(Qt::DecorationRole).isValid());
 }

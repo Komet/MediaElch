@@ -5,6 +5,7 @@
 #include "log/Log.h"
 #include "media/ImageCache.h"
 #include "media/ImageUtils.h"
+#include "scrapers/image/FanartTv.h"
 #include "scrapers/tv_show/TvScraper.h"
 #include "scrapers/tv_show/custom/CustomTvScraper.h"
 #include "scrapers/tv_show/imdb/ImdbTv.h"
@@ -32,7 +33,7 @@ static scraper::ShowIdentifier getShowIdentifierForScraper(const scraper::TvScra
     if (scraperId == TvMaze::ID) {
         return ShowIdentifier(show.tvmazeId());
     }
-    if (scraperId == TmdbTv::ID || scraperId == CustomTvScraper::ID) {
+    if (scraperId == TmdbTv::ID || dynamic_cast<const CustomTvScraper*>(&scraper) != nullptr) {
         // The CustomTvScraper depends on TMDB
         return ShowIdentifier(show.tmdbId());
     }
@@ -53,7 +54,7 @@ static bool hasValidIdForScraper(const scraper::TvScraper& scraper, const TvShow
     if (scraperId == TvMaze::ID) {
         return show.tvmazeId().isValid();
     }
-    if (scraperId == TmdbTv::ID || scraperId == CustomTvScraper::ID) {
+    if (scraperId == TmdbTv::ID || dynamic_cast<const CustomTvScraper*>(&scraper) != nullptr) {
         // The CustomTvScraper depends on TMDB
         return show.tmdbId().isValid();
     }
@@ -594,27 +595,34 @@ void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo>
 void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster>> posters)
 {
     if (show != m_currentShow) {
-        qCCritical(generic) << "[TvShowMultiScrapeDialog] TV show has changed mid-scrape-process!";
         return;
     }
 
     int downloadsSize = 0;
-    if (!show->posters().isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Poster)) {
-        addDownload(ImageType::TvShowPoster, show->posters().at(0).originalUrl, show);
+    const bool customScraper = dynamic_cast<scraper::CustomTvScraper*>(m_currentScraper) != nullptr;
+    const auto sources = Settings::instance()->customTvScraperShow();
+    const auto preferFanart = [&sources, customScraper](ShowScraperInfo detail) {
+        return customScraper && sources.value(detail) == scraper::FanartTv::ID;
+    };
+    const QUrl posterUrl = TvShowCommonWidgets::preferredImage(
+        show->posters(), posters.value(ImageType::TvShowPoster), preferFanart(ShowScraperInfo::Poster));
+    if (!posterUrl.isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Poster)) {
+        addDownload(ImageType::TvShowPoster, posterUrl, show);
         downloadsSize++;
     }
 
-    if (!show->backdrops().isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Fanart)) {
-        addDownload(ImageType::TvShowBackdrop, show->backdrops().at(0).originalUrl, show);
+    const QUrl backdropUrl = TvShowCommonWidgets::preferredImage(
+        show->backdrops(), posters.value(ImageType::TvShowBackdrop), preferFanart(ShowScraperInfo::Fanart));
+    if (!backdropUrl.isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Fanart)) {
+        addDownload(ImageType::TvShowBackdrop, backdropUrl, show);
         downloadsSize++;
     }
 
     const auto fanartBanners = posters.value(ImageType::TvShowBanner);
-    if (m_showDetailsToLoad.contains(ShowScraperInfo::Banner)
-        && (!show->banners().isEmpty() || !fanartBanners.isEmpty())) {
-        addDownload(ImageType::TvShowBanner,
-            !show->banners().isEmpty() ? show->banners().at(0).originalUrl : fanartBanners.at(0).originalUrl,
-            show);
+    const QUrl bannerUrl = TvShowCommonWidgets::preferredImage(
+        show->banners(), fanartBanners, preferFanart(ShowScraperInfo::Banner));
+    if (m_showDetailsToLoad.contains(ShowScraperInfo::Banner) && !bannerUrl.isEmpty()) {
+        addDownload(ImageType::TvShowBanner, bannerUrl, show);
         downloadsSize++;
     }
 
@@ -666,8 +674,12 @@ void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<P
     }
 
     for (SeasonNumber season : show->seasons()) {
-        if (!show->seasonPosters(season).isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::SeasonPoster)) {
-            addDownload(ImageType::TvShowSeasonPoster, show->seasonPosters(season).at(0).originalUrl, show, season);
+        const QUrl seasonPoster = TvShowCommonWidgets::preferredImage(show->seasonPosters(season),
+            posters.value(ImageType::TvShowSeasonPoster),
+            preferFanart(ShowScraperInfo::SeasonPoster),
+            season);
+        if (!seasonPoster.isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::SeasonPoster)) {
+            addDownload(ImageType::TvShowSeasonPoster, seasonPoster, show, season);
             downloadsSize++;
         }
         if (!show->seasonBackdrops(season).isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::SeasonBackdrop)) {

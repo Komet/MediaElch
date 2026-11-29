@@ -19,7 +19,35 @@ QSet<ImageType> TvShowCommonWidgets::fanartImageTypes(const QSet<ShowScraperInfo
     if (details.contains(ShowScraperInfo::Banner)) {
         types << ImageType::TvShowBanner;
     }
+    if (details.contains(ShowScraperInfo::Poster)) {
+        types << ImageType::TvShowPoster;
+    }
+    if (details.contains(ShowScraperInfo::Fanart)) {
+        types << ImageType::TvShowBackdrop;
+    }
+    if (details.contains(ShowScraperInfo::SeasonPoster)) {
+        types << ImageType::TvShowSeasonPoster;
+    }
     return types;
+}
+
+QUrl TvShowCommonWidgets::preferredImage(const QVector<Poster>& scraperImages,
+    const QVector<Poster>& fanartImages,
+    bool preferFanart,
+    SeasonNumber season)
+{
+    const auto findImage = [](const QVector<Poster>& images, SeasonNumber filter) {
+        for (const Poster& poster : images) {
+            if ((filter == SeasonNumber::NoSeason || poster.season == filter) && !poster.originalUrl.isEmpty()) {
+                return poster.originalUrl;
+            }
+        }
+        return QUrl{};
+    };
+    const QUrl scraper = findImage(scraperImages, SeasonNumber::NoSeason);
+    const QUrl fanart = findImage(fanartImages, season);
+    const QUrl preferred = preferFanart ? fanart : scraper;
+    return preferred.isEmpty() ? (preferFanart ? scraper : fanart) : preferred;
 }
 
 void TvShowCommonWidgets::toggleInfoBoxesForScraper(const mediaelch::scraper::TvScraper& scraper,

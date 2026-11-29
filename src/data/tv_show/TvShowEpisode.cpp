@@ -230,6 +230,7 @@ bool TvShowEpisode::saveData(MediaCenterInterface* mediaCenterInterface)
         m_infoLoaded = saved;
     }
     if (saved) {
+        m_imagesToRemove.clear();
         setSyncNeeded(true);
         setChanged(false);
         clearImages();
@@ -261,8 +262,20 @@ void TvShowEpisode::scrapeData(mediaelch::scraper::TvScraper* scraper,
         job->episode().setNetworks(networks);
         job->episode().setCertification(certification);
 
-        clear(job->config().details);
-        scraper::copyDetailsToEpisode(*this, job->episode(), job->config().details);
+        auto details = job->config().details;
+        if (job->hasError()) {
+            qCWarning(generic) << "[TvShow] Error loading episode:" << job->errorString() << job->errorText();
+            job->deleteLater();
+            emit sigLoaded(this);
+            return;
+        }
+        if (details.contains(EpisodeScraperInfo::Title) && job->episode().title().isEmpty()) {
+            qCWarning(generic) << "[TvShow] Scraper returned an empty episode title for" << seasonNumber()
+                               << episodeNumber();
+            details.remove(EpisodeScraperInfo::Title);
+        }
+        clear(details);
+        scraper::copyDetailsToEpisode(*this, job->episode(), details);
         job->deleteLater();
         emit sigLoaded(this);
     });
@@ -818,6 +831,7 @@ void TvShowEpisode::setThumbnailImage(QByteArray thumbnail)
 {
     m_thumbnailImage = std::move(thumbnail);
     m_thumbnailImageChanged = true;
+    m_imagesToRemove.remove(ImageType::TvShowEpisodeThumb);
     setChanged(true);
 }
 
