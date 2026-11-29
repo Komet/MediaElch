@@ -470,13 +470,19 @@ void TvShowWidgetTvShow::onSaveInformation()
 
     onSetEnabled(false);
     m_savingWidget->show();
-    m_show->saveData(Manager::instance()->mediaCenterInterfaceTvShow());
-    m_show->loadData(Manager::instance()->mediaCenterInterfaceTvShow(), true);
-    updateTvShowInfo();
+    const bool saved = m_show->saveData(Manager::instance()->mediaCenterInterfaceTvShow());
+    if (saved) {
+        m_show->loadData(Manager::instance()->mediaCenterInterfaceTvShow(), true);
+        updateTvShowInfo();
+    }
     m_savingWidget->hide();
     onSetEnabled(true);
-    ui->buttonRevert->setVisible(false);
-    NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_show->title()));
+    ui->buttonRevert->setVisible(m_show->hasChanged());
+    if (saved) {
+        NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_show->title()));
+    } else {
+        NotificationBox::instance()->showError(tr("Could not save TV show \"%1\".").arg(m_show->title()));
+    }
 }
 
 /**
@@ -546,17 +552,16 @@ void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> deta
     };
 
     if (show->tvdbId().isValid() && !types.isEmpty() && details.contains(ShowScraperInfo::ExtraArts)) {
-        Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, locale);
         connect(Manager::instance()->fanartTv(),
             &mediaelch::scraper::ImageProvider::sigTvShowImagesLoaded,
             this,
             &TvShowWidgetTvShow::onLoadDone,
             Qt::UniqueConnection);
+        Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, locale);
     } else {
         QMap<ImageType, QVector<Poster>> map;
         onLoadDone(show, map);
     }
-    NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
 }
 
 /**
@@ -567,6 +572,7 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
 {
     if (m_show == nullptr) {
         qCDebug(generic) << "My show is invalid";
+        NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
         return;
     }
 
@@ -779,6 +785,7 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
         emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
         emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
     }
+    NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
     ui->buttonRevert->setVisible(true);
 }
 

@@ -48,6 +48,7 @@ target_sources(
     tv_shows/testTvMazeId.cpp
     tv_shows/testEpisodeNumber.cpp
     tv_shows/testSeasonNumber.cpp
+    ui/testTheme.cpp
     utils/testMath.cpp
     utils/testContainers.cpp
     utils/testContainersHelpers.cpp
