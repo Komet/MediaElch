@@ -184,6 +184,7 @@ int ImageDialog::execWithType(ImageType type)
     } else {
         ui->searchTerm->clear();
     }
+    m_initialSearchTerm = ui->searchTerm->text();
 
     setupProviderCombo();
 
@@ -810,31 +811,36 @@ void ImageDialog::onSearch(bool onlyFirstResult)
     }
 
     ui->stackedWidget->setCurrentIndex(1);
-    QString initialSearchTerm;
     QString id;
     if (m_itemType == ItemType::Movie) {
-        initialSearchTerm = m_movie->title();
-        id = m_movie->tmdbId().toString();
+        if (m_movie->tmdbId().isValid()) {
+            id = m_movie->tmdbId().toString();
+        }
 
     } else if (m_itemType == ItemType::Concert) {
-        initialSearchTerm = m_concert->title();
-        id = m_concert->tmdbId().toString();
+        if (m_concert->tmdbId().isValid()) {
+            id = m_concert->tmdbId().toString();
+        }
 
     } else if (m_itemType == ItemType::TvShow) {
-        initialSearchTerm = m_tvShow->title();
-        id = m_tvShow->tvdbId().toString();
+        if (m_tvShow->tvdbId().isValid()) {
+            id = m_tvShow->tvdbId().toString();
+        }
 
     } else if (m_itemType == ItemType::TvShowEpisode) {
-        initialSearchTerm = m_tvShowEpisode->tvShow()->title();
-        id = m_tvShowEpisode->tvShow()->tvdbId().toString();
+        if (m_tvShowEpisode->tvShow()->tvdbId().isValid()) {
+            id = m_tvShowEpisode->tvShow()->tvdbId().toString();
+        }
 
     } else if (m_itemType == ItemType::Album) {
-        initialSearchTerm = m_album->title();
-        id = m_album->mbReleaseGroupId().toString();
+        if (m_album->mbReleaseGroupId().isValid()) {
+            id = m_album->mbReleaseGroupId().toString();
+        }
 
     } else if (m_itemType == ItemType::Artist) {
-        initialSearchTerm = m_artist->name();
-        id = m_artist->mbId().toString();
+        if (m_artist->mbId().isValid()) {
+            id = m_artist->mbId().toString();
+        }
     }
 
     clearSearch();
@@ -842,7 +848,7 @@ void ImageDialog::onSearch(bool onlyFirstResult)
     m_currentProvider = ui->imageProvider->itemData(ui->imageProvider->currentIndex(), DataRole::providerPointer)
                             .value<mediaelch::scraper::ImageProvider*>();
 
-    if (!initialSearchTerm.isEmpty() && searchTerm == initialSearchTerm && !id.isEmpty()) {
+    if (searchTerm == m_initialSearchTerm && !id.isEmpty()) {
         // search term was not changed and we have an id
         // -> trigger loading of images and show image widget
         ui->searchTerm->setLoading(false);

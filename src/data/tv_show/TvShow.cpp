@@ -354,7 +354,13 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
     };
 
     const auto onShowLoaded = [this, updateType, loadEpisodes](scraper::ShowScrapeJob* job) {
-        clear(job->config().details);
+        auto details = job->config().details;
+        if (details.contains(ShowScraperInfo::Title) && job->tvShow().title().isEmpty()) {
+            qCWarning(generic) << "[TvShow] Scraper returned an empty title; retaining existing title for" << dir()
+                               << job->errorString();
+            details.remove(ShowScraperInfo::Title);
+        }
+        clear(details);
 
         // Map according to advanced settings
         const QStringList genres = helper::mapGenre(job->tvShow().genres());
@@ -365,7 +371,7 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
         job->tvShow().setNetworks(networks);
         job->tvShow().setCertification(certification);
 
-        scraper::copyDetailsToShow(*this, job->tvShow(), job->config().details);
+        scraper::copyDetailsToShow(*this, job->tvShow(), details);
         if (isEpisodeUpdateType(updateType)) {
             loadEpisodes();
         } else {

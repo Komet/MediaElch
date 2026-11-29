@@ -137,6 +137,7 @@ private:
     QVector<DownloadElement> m_elements;
     QUrl m_imageUrl;
     QVector<QUrl> m_imageUrls;
+    QString m_initialSearchTerm;
     ImageType m_type{ImageType::None};
     QVector<mediaelch::scraper::ImageProvider*> m_providers;
     Concert* m_concert{nullptr};
