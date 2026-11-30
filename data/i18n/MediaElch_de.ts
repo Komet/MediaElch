@@ -569,6 +569,10 @@
         <translation>Ergebnis</translation>
     </message>
     <message>
+        <source>Enter an artist or concert name, then press Enter. Results depend on the selected scraper.</source>
+        <translation>Gib einen Künstler- oder Konzertnamen ein und drücke die Eingabetaste. Die Ergebnisse hängen vom ausgewählten Scraper ab.</translation>
+    </message>
+    <message>
         <location line="+21"/>
         <source>Infos to load</source>
         <translation>Informationen</translation>
@@ -1991,6 +1995,10 @@
 <context>
     <name>FilterWidget</name>
     <message>
+        <source>Type at least two characters to find a filter. Press Enter to add the selected suggestion, or press Enter without a selection to filter by title.</source>
+        <translation>Gib mindestens zwei Zeichen ein, um einen Filter zu finden. Drücke die Eingabetaste, um den ausgewählten Vorschlag hinzuzufügen, oder ohne Auswahl, um nach Titel zu filtern.</translation>
+    </message>
+    <message>
         <location filename="../../src/ui/small_widgets/FilterWidget.ui" line="+17"/>
         <source>Filter</source>
         <translation>Filter</translation>
@@ -3005,8 +3013,8 @@ Deine Musik muss in Unterverzeichnissen mit Interpreten und Alben organisiert se
     </message>
     <message>
         <location line="+14"/>
-        <source>Enter a search term or URL</source>
-        <translation>Gib einen Suchbegriff oder eine URL ein</translation>
+        <source>Enter a search term or URL, then press Enter. Results depend on the selected image provider.</source>
+        <translation>Gib einen Suchbegriff oder eine URL ein und drücke die Eingabetaste. Die Ergebnisse hängen vom ausgewählten Bildanbieter ab.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -4478,6 +4486,10 @@ Operation abgebrochen.</translation>
 <context>
     <name>MovieListDialog</name>
     <message>
+        <source>Type part of a movie title to filter the list.</source>
+        <translation>Gib einen Teil des Filmtitels ein, um die Liste zu filtern.</translation>
+    </message>
+    <message>
         <location filename="../../src/ui/movie_sets/MovieListDialog.ui" line="+17"/>
         <source>Choose a movie</source>
         <translation>Wähle einen Film aus</translation>
@@ -4883,10 +4895,8 @@ Operation abgebrochen.</translation>
     </message>
     <message>
         <location line="+29"/>
-        <source>When using IMDb you can also use the IMDb id as search query.
-If you want to search by an TMDb id please prefix it with &quot;id&quot;.</source>
-        <translation>Wenn du IMDb benutzt, kannst du auch eine IMDb ID eingeben.
-Wenn du bei TMDb nach einer ID suchen möchtest, stelle bitte &quot;id&quot; voran.</translation>
+        <source>Search by title. When using IMDb, you can also enter an IMDb ID (tt...). For TMDB, prefix the ID with &quot;id&quot; (for example, id195927). Press Enter to search with the selected scraper.</source>
+        <translation>Suche nach Filmtitel. Bei IMDb kannst du auch eine IMDb-ID (tt...) eingeben. Für TMDB stelle der ID „id“ voran (z. B. id195927). Drücke die Eingabetaste, um mit dem ausgewählten Scraper zu suchen.</translation>
     </message>
     <message>
         <location line="+87"/>
@@ -5928,6 +5938,10 @@ Wenn du bei TMDb nach einer ID suchen möchtest, stelle bitte &quot;id&quot; vor
         <location filename="../../src/ui/music/MusicSearchWidget.ui" line="+34"/>
         <source>Scraper</source>
         <translation>Scraper</translation>
+    </message>
+    <message>
+        <source>Enter an artist or album name, then press Enter. Results depend on the selected scraper.</source>
+        <translation>Gib einen Künstler- oder Albumnamen ein und drücke die Eingabetaste. Die Ergebnisse hängen vom ausgewählten Scraper ab.</translation>
     </message>
     <message>
         <location line="+55"/>
@@ -7854,6 +7868,10 @@ Wenn du bei TMDb nach einer ID suchen möchtest, stelle bitte &quot;id&quot; vor
         <translation>Trailer</translation>
     </message>
     <message>
+        <source>Enter a movie title and press Enter to search with the selected provider.</source>
+        <translation>Gib einen Filmtitel ein und drücke die Eingabetaste, um mit dem ausgewählten Anbieter zu suchen.</translation>
+    </message>
+    <message>
         <location line="+30"/>
         <source>Scraper</source>
         <translation>Scraper</translation>
@@ -8561,6 +8579,10 @@ automatisch nach dem Laden</translation>
         <location filename="../../src/ui/tv_show/TvShowSearchWidget.ui" line="+19"/>
         <source>Scraper</source>
         <translation>Scraper</translation>
+    </message>
+    <message>
+        <source>Search by show title. For TMDB, enter an ID with at least five digits or prefix it with &quot;tmdb&quot; or &quot;id&quot; (for example, 195927 or tmdb195927). Four-digit numeric titles such as 1899 are searched by name. When rescraping a saved show with a TMDB-based scraper, its TMDB ID is used automatically unless you edit this field. Press Enter to search with the selected scraper.</source>
+        <translation>Suche nach Serientitel. Für TMDB kannst du eine ID mit mindestens fünf Ziffern eingeben oder ihr „tmdb“ bzw. „id“ voranstellen (z. B. 195927 oder tmdb195927). Vierstellige Zahlentitel wie 1899 werden als Name gesucht. Beim erneuten Scrapen einer gespeicherten Serie mit einem TMDB-basierten Scraper wird automatisch ihre TMDB-ID verwendet, sofern du dieses Feld nicht änderst. Drücke die Eingabetaste, um mit dem ausgewählten Scraper zu suchen.</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -9715,6 +9737,10 @@ automatisch nach dem Laden</translation>
         <translation>TV Tunes</translation>
     </message>
     <message>
+        <source>Enter a TV show title and press Enter to search for its theme song.</source>
+        <translation>Gib einen Serientitel ein und drücke die Eingabetaste, um nach dem Titelsong zu suchen.</translation>
+    </message>
+    <message>
         <location line="+37"/>
         <source>Result</source>
         <translation>Ergebnis</translation>
@@ -10452,6 +10478,13 @@ automatisch nach dem Laden</translation>
         <location filename="../../src/scrapers/movie/videobuster/VideoBuster.cpp" line="+21"/>
         <source>VideoBuster is a German movie database.</source>
         <translation>VideoBuster ist eine Deutsche Filmedatenbank.</translation>
+    </message>
+</context>
+<context>
+    <name>QuickOpen</name>
+    <message>
+        <source>Type to filter the list. Use the arrow keys to select an item, Enter to open it, or Escape to close.</source>
+        <translation>Gib Text ein, um die Liste zu filtern. Wähle mit den Pfeiltasten einen Eintrag aus, öffne ihn mit der Eingabetaste oder schließe die Suche mit Escape.</translation>
     </message>
 </context>
 </TS>

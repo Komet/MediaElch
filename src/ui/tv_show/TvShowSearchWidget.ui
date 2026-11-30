@@ -53,7 +53,11 @@
     </layout>
    </item>
    <item>
-    <widget class="MyLineEdit" name="searchString"/>
+    <widget class="MyLineEdit" name="searchString">
+     <property name="toolTip">
+      <string>Search by show title. For TMDB, enter an ID with at least five digits or prefix it with &quot;tmdb&quot; or &quot;id&quot; (for example, 195927 or tmdb195927). Four-digit numeric titles such as 1899 are searched by name. When rescraping a saved show with a TMDB-based scraper, its TMDB ID is used automatically unless you edit this field. Press Enter to search with the selected scraper.</string>
+     </property>
+    </widget>
    </item>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout_4">

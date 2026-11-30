@@ -1,5 +1,6 @@
 #pragma once
 
+#include "data/TmdbId.h"
 #include "globals/Globals.h"
 #include "scrapers/ScraperInfos.h"
 #include "scrapers/ScraperInterface.h"
@@ -23,7 +24,7 @@ public:
     void setSearchType(TvShowType type);
 
 public slots:
-    int execWithSearch(QString searchString);
+    int execWithSearch(QString searchString, TmdbId tmdbId = TmdbId::NoId);
 
 public:
     QString showIdentifier();

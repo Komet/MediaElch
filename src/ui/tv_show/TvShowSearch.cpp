@@ -28,14 +28,14 @@ TvShowSearch::~TvShowSearch()
     delete ui;
 }
 
-int TvShowSearch::execWithSearch(QString searchString)
+int TvShowSearch::execWithSearch(QString searchString, TmdbId tmdbId)
 {
     QSize newSize;
     newSize.setHeight(qMax(400, parentWidget()->size().height() - 200));
     newSize.setWidth(mediaelch::math::clamp(640, 840, parentWidget()->size().width() - 380));
     resize(newSize);
 
-    ui->tvShowSearchWidget->search(searchString);
+    ui->tvShowSearchWidget->search(searchString, tmdbId);
     return exec();
 }
 

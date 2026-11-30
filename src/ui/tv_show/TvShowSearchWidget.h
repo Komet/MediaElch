@@ -1,5 +1,6 @@
 #pragma once
 
+#include "data/TmdbId.h"
 #include "data/tv_show/SeasonOrder.h"
 #include "globals/Globals.h"
 #include "scrapers/ScraperInfos.h"
@@ -36,7 +37,7 @@ public:
     TvShowUpdateType updateType() const;
 
 public slots:
-    void search(QString searchString);
+    void search(QString searchString, TmdbId tmdbId = TmdbId::NoId);
 
 signals:
     void sigResultClicked();
@@ -96,4 +97,6 @@ private:
     mediaelch::scraper::TvScraper* m_currentScraper = nullptr;
     QPointer<mediaelch::scraper::ShowSearchJob> m_currentSearchJob = nullptr;
     mediaelch::Locale m_currentLanguage = mediaelch::Locale::English;
+    TmdbId m_searchTmdbId = TmdbId::NoId;
+    bool m_searchQueryEdited = false;
 };
