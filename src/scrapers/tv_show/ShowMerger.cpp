@@ -263,10 +263,17 @@ void copyDetailsToShowEpisodes(TvShow& target,
 
         auto* scraped = source[{episode->seasonNumber(), episode->episodeNumber()}];
         if (scraped != nullptr) {
-            copyDetailsToEpisode(*episode, *scraped, details);
+            auto availableDetails = details;
+            if (availableDetails.contains(EpisodeScraperInfo::Title) && scraped->title().isEmpty()) {
+                qCWarning(generic) << "[TvShow] Scraper returned an empty episode title for"
+                                   << episode->seasonNumber() << episode->episodeNumber();
+                availableDetails.remove(EpisodeScraperInfo::Title);
+            }
+            episode->clear(availableDetails);
+            copyDetailsToEpisode(*episode, *scraped, availableDetails);
         } else if (!episode->isDummy()) {
-            qCCritical(generic) << "[TvShow] Cannot merge episode that wasn't scraped. This should not happen! For:"
-                                << episode->seasonNumber() << "," << episode->episodeNumber();
+            qCWarning(generic) << "[TvShow] No scraped data for episode; retaining existing details:"
+                               << episode->seasonNumber() << episode->episodeNumber();
         }
     }
 }
@@ -284,7 +291,11 @@ void copyDetailsToEpisodeMap(EpisodeMap& target,
         TvShowEpisode* targetEpisode = target.value(sourceIterator.key());
         const TvShowEpisode* sourceEpisode = sourceIterator.value();
         if (targetEpisode != nullptr && sourceEpisode != nullptr) {
-            copyDetailsToEpisode(*targetEpisode, *sourceEpisode, details);
+            auto availableDetails = details;
+            if (sourceEpisode->title().isEmpty()) {
+                availableDetails.remove(EpisodeScraperInfo::Title);
+            }
+            copyDetailsToEpisode(*targetEpisode, *sourceEpisode, availableDetails);
         }
     }
 }

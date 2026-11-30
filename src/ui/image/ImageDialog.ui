@@ -28,7 +28,7 @@
      <item>
       <widget class="MyLineEdit" name="searchTerm">
        <property name="toolTip">
-        <string>Enter a search term or URL</string>
+        <string>Enter a search term or URL, then press Enter. Results depend on the selected image provider.</string>
        </property>
       </widget>
      </item>

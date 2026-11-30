@@ -658,7 +658,7 @@ void TvShowWidgetEpisode::onSaveInformation()
     const bool success = m_episode->saveData(Manager::instance()->mediaCenterInterfaceTvShow());
     onSetEnabled(true);
     m_savingWidget->hide();
-    ui->buttonRevert->setVisible(false);
+    ui->buttonRevert->setVisible(m_episode->hasChanged());
 
     if (success) {
         NotificationBox::instance()->showSuccess(tr("Episode Saved"));
@@ -707,7 +707,7 @@ void TvShowWidgetEpisode::onStartScraperSearch()
     // but we can't pass "nullptr", because otherwise there won't be a modal.
     auto* searchWidget = new TvShowSearch(MainWindow::instance());
     searchWidget->setSearchType(TvShowType::Episode);
-    searchWidget->execWithSearch(m_episode->showTitle());
+    searchWidget->execWithSearch(m_episode->showTitle(), m_episode->tvShow()->tmdbId());
 
     if (searchWidget->result() == QDialog::Accepted) {
         onSetEnabled(false);

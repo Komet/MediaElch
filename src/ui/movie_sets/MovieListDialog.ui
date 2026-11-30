@@ -22,6 +22,9 @@
   <layout class="QVBoxLayout" name="verticalLayout">
    <item>
     <widget class="MyLineEdit" name="filter">
+     <property name="toolTip">
+      <string>Type part of a movie title to filter the list.</string>
+     </property>
      <property name="placeholderText">
       <string>Filter</string>
      </property>

@@ -21,7 +21,11 @@
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <item>
-    <widget class="MyLineEdit" name="searchString"/>
+    <widget class="MyLineEdit" name="searchString">
+     <property name="toolTip">
+      <string>Enter a TV show title and press Enter to search for its theme song.</string>
+     </property>
+    </widget>
    </item>
    <item>
     <widget class="QTableWidget" name="results">

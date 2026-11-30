@@ -22,16 +22,51 @@ void TmdbTvShowSearchJob::doStart()
     }
 
     QString title = ShowSearchJob::extractTitleAndYear(config().query).first;
+    // Keep short numeric titles such as "1899" as title searches.
+    if (title.startsWith("id") && TmdbId::isValidFormat(title.mid(2))) {
+        title = "tmdb" + title.mid(2);
+    } else if (!TmdbId::isValidPrefixedFormat(title) && TmdbId::isValidFormat(title) && title.size() >= 5) {
+        title = "tmdb" + title;
+    }
 
     // TODO: TMDB supports search by year. We could add it as well.
-    m_api.searchForShow(config().locale, title, config().includeAdult, [this](QJsonDocument json, ScraperError error) {
+    const auto finishSearch = [this](QJsonDocument json, ScraperError error) {
         if (!error.hasError()) {
             m_results = parseSearch(json);
         } else {
             setScraperError(error);
         }
         emitFinished();
-    });
+    };
+
+    QString fallbackTitle = title;
+    fallbackTitle.remove('*');
+    const bool canRetryWithoutAsterisk = fallbackTitle != title && !fallbackTitle.trimmed().isEmpty();
+    const auto retryWithoutAsterisk = [this, fallbackTitle, finishSearch]() {
+        m_api.searchForShow(config().locale, fallbackTitle, config().includeAdult, finishSearch);
+    };
+
+    m_api.searchForShow(config().locale,
+        title,
+        config().includeAdult,
+        [this, finishSearch, canRetryWithoutAsterisk, retryWithoutAsterisk](QJsonDocument json, ScraperError error) {
+            if (error.hasError()) {
+                if (canRetryWithoutAsterisk) {
+                    retryWithoutAsterisk();
+                    return;
+                }
+                finishSearch(json, error);
+                return;
+            }
+
+            m_results = parseSearch(json);
+            if (!m_results.isEmpty() || !canRetryWithoutAsterisk) {
+                emitFinished();
+                return;
+            }
+
+            retryWithoutAsterisk();
+        });
 }
 
 QVector<ShowSearchJob::Result> TmdbTvShowSearchJob::parseSearch(const QJsonDocument& json)

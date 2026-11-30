@@ -148,6 +148,8 @@ QuickOpen::QuickOpen(QWidget* parent) : QMenu(parent)
     setLayout(layout);
 
     m_lineEdit = new QLineEdit(this);
+    m_lineEdit->setToolTip(
+        tr("Type to filter the list. Use the arrow keys to select an item, Enter to open it, or Escape to close."));
     setFocusProxy(m_lineEdit);
 
     layout->addWidget(m_lineEdit);

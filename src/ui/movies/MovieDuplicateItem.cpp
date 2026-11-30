@@ -6,6 +6,8 @@
 
 #include "log/Log.h"
 
+#include <QStyle>
+
 MovieDuplicateItem::MovieDuplicateItem(QWidget* parent) : QWidget(parent), ui(new Ui::MovieDuplicateItem)
 {
     ui->setupUi(this);
@@ -23,10 +25,10 @@ void MovieDuplicateItem::setMovie(Movie* movie, bool isOriginal)
 {
     ui->labelMovieTitle->setText(movie->title());
     ui->labelFiles->setText(movie->files().toNativeStringList().join("\n"));
-    if (isOriginal) {
-        ui->widget->setStyleSheet("background-color: #f3f3f3;");
-        ui->widget_2->setVisible(false);
-    }
+    ui->widget->setProperty("original", isOriginal);
+    ui->widget->style()->unpolish(ui->widget);
+    ui->widget->style()->polish(ui->widget);
+    ui->widget_2->setVisible(!isOriginal);
 }
 
 void MovieDuplicateItem::setDuplicateProperties(MovieDuplicate md)

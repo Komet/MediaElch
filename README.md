@@ -11,6 +11,8 @@
 MediaElch is a MediaManager for Kodi. Information about Movies, TV Shows,
 Concerts and Music are stored as `NFO` files.
 Fanarts are downloaded automatically from fanart.tv.
+For TV shows, Fanart.tv artwork requires a TVDB ID. Select Extra Art, Banner,
+Show Thumbnail and Season Thumbnail separately when scraping.
 
 - Documentation: <https://mediaelch.github.io/mediaelch-doc/about.html>
 - Blog: <https://mediaelch.github.io/mediaelch-blog/posts/>

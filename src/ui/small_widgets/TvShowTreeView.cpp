@@ -152,7 +152,7 @@ void TvShowTreeView::drawTvShowIcons(QPainter* painter,
             horizontalHeader->sectionSize(col),
             option.rect.height());
         const QPixmap icon =
-            model()->index(index.row(), col).data(Qt::DecorationRole).value<QIcon>().pixmap(iconSize());
+            model()->index(index.row(), col, index.parent()).data(Qt::DecorationRole).value<QIcon>().pixmap(iconSize());
         painter->drawPixmap(iconRect.x() + ((iconRect.width() - icon.width()) / 2),
             iconRect.y() + (iconRect.height() - icon.height()) - 6,
             icon);
@@ -163,6 +163,7 @@ void TvShowTreeView::drawEpisodeRow(QPainter* painter,
     const QStyleOptionViewItem& option,
     const QModelIndex& index) const
 {
+    drawTvShowIcons(painter, option, index);
     QColor red(255, 0, 0);
     const bool isSelected = option.state.testFlag(QStyle::State_Selected);
     const bool hasChanged = index.data(TvShowRoles::HasChanged).toBool();

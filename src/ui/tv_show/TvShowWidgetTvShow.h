@@ -95,6 +95,7 @@ private slots:
 private:
     Ui::TvShowWidgetTvShow* ui;
     QPointer<TvShow> m_show;
+    QSet<TvShow*> m_pendingArtworkShows;
     QLabel* m_savingWidget;
     QMovie* m_loadingMovie;
     DownloadManager* m_imageDownloadManager;
