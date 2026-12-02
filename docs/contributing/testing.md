@@ -6,6 +6,7 @@ Table of contents:
 
  - [Test types and folder structure](#test-types-and-folder-structure)
  - [Compile and run Tests](#compile-and-run-tests)
+ - [UI test plan](#ui-test-plan)
  - [Code Coverage](#code-coverage)
  - [Other checks](#other-checks)
 
@@ -18,6 +19,7 @@ own subdirectory:
  - `unit`: Unit tests. Very fast to execute (<1s). No dependencies like reference files.
  - `scrapers`: Online scraper tests.  Requires an internet connection and
    can take two minutes or more to complete. 
+ - `ui`: Offline Qt widget interactions and full-window library workflows.
  - `integration`: Integration tests which test all of MediaElch as one unit.
     Also contains unit-test-like tests for media_centers (Kodi NFO Tests).
 
@@ -73,11 +75,12 @@ ninja scraper_test
   --temp-dir test/resources '[filter]'
 ```
 
-There are three test executables in the build folder after compiling everything:
+There are four test executables in the build folder after compiling everything:
 
  - `build/test/unit/mediaelch_unit_test`
  - `build/test/scrapers/mediaelch_test_scrapers`
- - `build/test/scrapers/mediaelch_test_integration`
+ - `build/test/integration/mediaelch_test_integration`
+ - `build/test/ui/mediaelch_test_ui`
 
 All use Catch2 and therefore have the same command line interface, e.g.
 
@@ -99,6 +102,36 @@ export MEDIAELCH_UPDATE_REF_FILES=1
 ninja integration_test
 ninja scraper_test
 ```
+
+
+## UI tests
+
+UI tests use Catch2, QTest and the bundled light stylesheet. Enable them with
+`ENABLE_TESTS=ON` or the `debug` preset. From the repository root:
+
+```sh
+cmake --preset debug
+xvfb-run -a cmake --build --preset debug --target ui_test
+# Run movie workflows only:
+xvfb-run -a ./build/debug/test/ui/mediaelch_test_ui '[movies]' --warn NoTests
+```
+
+Omit `xvfb-run -a` to use the desktop display. Jenkins runs both Qt5 and Qt6 under
+Xvfb and collects JUnit reports and failed fixtures.
+
+Coverage includes ratings, movie selection/edit/revert/save/reopen, failed-save
+recovery for single and bulk saves, renaming, scraper cancellation/result selection, episode saves, and
+concert/album persistence.
+
+Library workflows run in separate processes with temporary settings, caches and
+media files. Remote requests use a loopback proxy; scraper tests use fixed results.
+Failed fixtures are preserved at the path reported by Catch2. Visible windows are
+captured on assertion failure.
+
+Use `UiTestHelpers.h` for control lookup, selection and text input. Send QTest events
+to exercise UI signals. Attach signal observers before actions and use bounded waits.
+Keep NFO assertions focused on changed fields and unaffected siblings. Check native
+dialogs, shortcuts, themes and high-DPI layouts manually.
 
 
 ## Code Coverage
