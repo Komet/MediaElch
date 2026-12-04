@@ -4,7 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QMessageBox>
+#include <QJsonParseError>
 
 #include "globals/Manager.h"
 #include "log/Log.h"
@@ -68,6 +68,9 @@ void KodiSync::onButtonClose()
 
 void KodiSync::reject()
 {
+    m_aborted = true;
+    ++m_syncCounter;
+    ui->buttonSync->setEnabled(true);
     QDialog::reject();
     if (m_artworkWasRenamed) {
         Settings::instance()->setDataFiles(Settings::instance()->dataFilesFrodo());
@@ -82,6 +85,7 @@ void KodiSync::startSync()
 {
     qCInfo(generic) << "[KodiSync] Start Sync";
 
+    ++m_syncCounter;
     m_allReady = false;
     m_elements.clear();
     m_aborted = false;
@@ -181,10 +185,7 @@ void KodiSync::startSync()
         m_elements.append(Element::Movies);
         o.insert("method", QString("VideoLibrary.GetMovies"));
         o.insert("id", ++m_requestId);
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onMovieListFinished);
     }
 
@@ -192,10 +193,7 @@ void KodiSync::startSync()
         m_elements.append(Element::Concerts);
         o.insert("method", QString("VideoLibrary.GetMusicVideos"));
         o.insert("id", ++m_requestId);
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onConcertListFinished);
     }
 
@@ -203,10 +201,7 @@ void KodiSync::startSync()
         m_elements.append(Element::TvShows);
         o.insert("method", QString("VideoLibrary.GetTvShows"));
         o.insert("id", ++m_requestId);
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onTvShowListFinished);
     }
 
@@ -214,148 +209,159 @@ void KodiSync::startSync()
         m_elements.append(Element::Episodes);
         o.insert("method", QString("VideoLibrary.GetEpisodes"));
         o.insert("id", ++m_requestId);
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onEpisodeListFinished);
     }
 
     if (m_moviesToSync.isEmpty() && m_concertsToSync.isEmpty() && m_tvShowsToSync.isEmpty()
         && m_episodesToSync.isEmpty()) {
-        QTimer::singleShot(m_reloadTimeOut, this, &KodiSync::triggerReload);
+        scheduleReload();
     } else {
         ui->status->setText(tr("Getting contents from Kodi"));
         ui->buttonSync->setEnabled(false);
     }
 }
 
+QNetworkReply* KodiSync::sendRequest(const QJsonObject& object)
+{
+    QNetworkRequest request(xbmcUrl());
+    request.setRawHeader("Content-Type", "application/json");
+    request.setRawHeader("Accept", "application/json");
+    QNetworkReply* reply = m_network.post(request, QJsonDocument(object).toJson(QJsonDocument::Compact));
+    reply->setProperty("syncCounter", m_syncCounter);
+    reply->setProperty("rpcId", object.value("id").toInt());
+    return reply;
+}
+
+void KodiSync::failSync(const QString& message)
+{
+    m_aborted = true;
+    ui->status->setText(tr("Error: %1").arg(message));
+    ui->buttonSync->setEnabled(true);
+}
+
+bool KodiSync::readReply(QNetworkReply* reply, QJsonObject& object)
+{
+    if (reply == nullptr) {
+        failSync(tr("Invalid response from Kodi."));
+        return false;
+    }
+    reply->deleteLater();
+    if (m_aborted || reply->property("syncCounter").toInt() != m_syncCounter) {
+        return false;
+    }
+    if (reply->error() != QNetworkReply::NoError) {
+        failSync(reply->errorString());
+        return false;
+    }
+
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &error);
+    object = document.object();
+    if (error.error != QJsonParseError::NoError || !document.isObject() || object.value("jsonrpc").toString() != "2.0"
+        || !object.value("id").isDouble() || object.value("id").toInt() != reply->property("rpcId").toInt()) {
+        failSync(tr("Invalid response from Kodi."));
+        return false;
+    }
+    if (object.contains("error")) {
+        failSync(object.value("error").toObject().value("message").toString(tr("Invalid response from Kodi.")));
+        return false;
+    }
+    if (!object.contains("result")) {
+        failSync(tr("Invalid response from Kodi."));
+        return false;
+    }
+    return true;
+}
+
+bool KodiSync::readLibraryReply(QNetworkReply* reply,
+    const QString& key,
+    const QString& idKey,
+    QMap<int, XbmcData>& items)
+{
+    QJsonObject object;
+    if (!readReply(reply, object)) {
+        return false;
+    }
+    const QJsonObject result = object.value("result").toObject();
+    if (!result.contains(key) && result.value("limits").toObject().value("total").isDouble()
+        && result.value("limits").toObject().value("total").toInt() == 0) {
+        return true;
+    }
+    if (!result.value(key).isArray()) {
+        failSync(tr("Invalid response from Kodi."));
+        return false;
+    }
+
+    for (const QJsonValue& value : result.value(key).toArray()) {
+        const QJsonObject row = value.toObject();
+        const int id = row.value(idKey).toInt();
+        if (id > 0 && !row.value("file").toString().isEmpty()) {
+            items.insert(id, parseXbmcDataFromMap(row.toVariantMap()));
+        }
+    }
+    return true;
+}
+
+void KodiSync::scheduleReload()
+{
+    const int generation = m_syncCounter;
+    QTimer::singleShot(m_reloadTimeOut, this, [this, generation]() {
+        if (!m_aborted && generation == m_syncCounter) {
+            triggerReload();
+        }
+    });
+}
+
+void KodiSync::clearSyncNeeded()
+{
+    for (Movie* movie : asConst(m_moviesToSync)) {
+        movie->setSyncNeeded(false);
+    }
+    for (Concert* concert : asConst(m_concertsToSync)) {
+        concert->setSyncNeeded(false);
+    }
+    for (TvShow* show : asConst(m_tvShowsToSync)) {
+        show->setSyncNeeded(false);
+        for (TvShowEpisode* episode : show->episodes()) {
+            episode->setSyncNeeded(false);
+        }
+    }
+    for (TvShowEpisode* episode : asConst(m_episodesToSync)) {
+        episode->setSyncNeeded(false);
+    }
+}
+
 void KodiSync::onMovieListFinished()
 {
     auto* reply = dynamic_cast<QNetworkReply*>(sender());
-    if (reply == nullptr) {
-        qCDebug(generic) << "invalid response received";
-        return;
+    if (readLibraryReply(reply, "movies", "movieid", m_xbmcMovies)) {
+        checkIfListsReady(Element::Movies);
     }
-    reply->deleteLater();
-
-    if (reply->error() != QNetworkReply::NoError) {
-        qCInfo(generic) << "[KodiSync] Movie Sync: Network error" << reply->errorString();
-        QMessageBox::warning(this, tr("Network error"), reply->errorString());
-
-    } else {
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        QJsonObject obj = doc.object();
-        QMapIterator<QString, QVariant> it(obj.value("result").toObject().toVariantMap());
-        while (it.hasNext()) {
-            it.next();
-            if (it.key() == "movies" && !it.value().toList().isEmpty()) {
-                for (const QVariant& var : it.value().toList()) {
-                    if (var.toMap().value("movieid").toInt() == 0) {
-                        continue;
-                    }
-                    m_xbmcMovies.insert(var.toMap().value("movieid").toInt(), parseXbmcDataFromMap(var.toMap()));
-                }
-            }
-        }
-    }
-    checkIfListsReady(Element::Movies);
 }
 
 void KodiSync::onConcertListFinished()
 {
     auto* reply = dynamic_cast<QNetworkReply*>(sender());
-    if (reply == nullptr) {
-        qCDebug(generic) << "invalid response received";
-        return;
+    if (readLibraryReply(reply, "musicvideos", "musicvideoid", m_xbmcConcerts)) {
+        checkIfListsReady(Element::Concerts);
     }
-    reply->deleteLater();
-
-    if (reply->error() != QNetworkReply::NoError) {
-        qCInfo(generic) << "[KodiSync] Concert Sync: Network error" << reply->errorString();
-        QMessageBox::warning(this, tr("Network error"), reply->errorString());
-
-    } else {
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        QJsonObject obj = doc.object();
-        QMapIterator<QString, QVariant> it(obj.value("result").toObject().toVariantMap());
-        while (it.hasNext()) {
-            it.next();
-            if (it.key() == "musicvideos" && !it.value().toList().isEmpty()) {
-                for (const QVariant& var : it.value().toList()) {
-                    if (var.toMap().value("musicvideoid").toInt() == 0) {
-                        continue;
-                    }
-                    m_xbmcConcerts.insert(var.toMap().value("musicvideoid").toInt(), parseXbmcDataFromMap(var.toMap()));
-                }
-            }
-        }
-    }
-    checkIfListsReady(Element::Concerts);
 }
 
 void KodiSync::onTvShowListFinished()
 {
     auto* reply = dynamic_cast<QNetworkReply*>(sender());
-    if (reply == nullptr) {
-        qCDebug(generic) << "invalid response received";
-        return;
+    if (readLibraryReply(reply, "tvshows", "tvshowid", m_xbmcShows)) {
+        checkIfListsReady(Element::TvShows);
     }
-    reply->deleteLater();
-
-    if (reply->error() != QNetworkReply::NoError) {
-        qCInfo(generic) << "[KodiSync] TV Show Sync: Network error" << reply->errorString();
-        QMessageBox::warning(this, tr("Network error"), reply->errorString());
-
-    } else {
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        QJsonObject obj = doc.object();
-        QMapIterator<QString, QVariant> it(obj.value("result").toObject().toVariantMap());
-        while (it.hasNext()) {
-            it.next();
-            if (it.key() == "tvshows" && !it.value().toList().isEmpty()) {
-                for (const QVariant& var : it.value().toList()) {
-                    if (var.toMap().value("tvshowid").toInt() == 0) {
-                        continue;
-                    }
-                    m_xbmcShows.insert(var.toMap().value("tvshowid").toInt(), parseXbmcDataFromMap(var.toMap()));
-                }
-            }
-        }
-    }
-    checkIfListsReady(Element::TvShows);
 }
 
 void KodiSync::onEpisodeListFinished()
 {
     auto* reply = dynamic_cast<QNetworkReply*>(sender());
-    if (reply == nullptr) {
-        qCDebug(generic) << "invalid response received";
-        return;
+    if (readLibraryReply(reply, "episodes", "episodeid", m_xbmcEpisodes)) {
+        checkIfListsReady(Element::Episodes);
     }
-    reply->deleteLater();
-
-    if (reply->error() != QNetworkReply::NoError) {
-        qCInfo(generic) << "[KodiSync] Episode Sync: Network error" << reply->errorString();
-        QMessageBox::warning(this, tr("Network error"), reply->errorString());
-
-    } else {
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        QJsonObject obj = doc.object();
-        QMapIterator<QString, QVariant> it(obj.value("result").toObject().toVariantMap());
-        while (it.hasNext()) {
-            it.next();
-            if (it.key() == "episodes" && !it.value().toList().isEmpty()) {
-                for (const QVariant& var : it.value().toList()) {
-                    if (var.toMap().value("episodeid").toInt() == 0) {
-                        continue;
-                    }
-                    m_xbmcEpisodes.insert(var.toMap().value("episodeid").toInt(), parseXbmcDataFromMap(var.toMap()));
-                }
-            }
-        }
-    }
-    checkIfListsReady(Element::Episodes);
 }
 
 void KodiSync::checkIfListsReady(Element element)
@@ -387,7 +393,6 @@ void KodiSync::checkIfListsReady(Element element)
 void KodiSync::setupItemsToRemove()
 {
     for (Movie* movie : m_moviesToSync) {
-        movie->setSyncNeeded(false);
         int id = findId(movie->files().toStringList(), m_xbmcMovies);
         if (id > 0) {
             m_moviesToRemove.append(id);
@@ -395,7 +400,6 @@ void KodiSync::setupItemsToRemove()
     }
 
     for (Concert* concert : m_concertsToSync) {
-        concert->setSyncNeeded(false);
         int id = findId(concert->files().toStringList(), m_xbmcConcerts);
         if (id > 0) {
             m_concertsToRemove.append(id);
@@ -403,10 +407,6 @@ void KodiSync::setupItemsToRemove()
     }
 
     for (TvShow* show : m_tvShowsToSync) {
-        show->setSyncNeeded(false);
-        for (TvShowEpisode* episode : show->episodes()) {
-            episode->setSyncNeeded(false);
-        }
         QString showDir = show->dir().toString();
         if (showDir.contains("/") && !showDir.endsWith("/")) {
             showDir.append("/");
@@ -420,7 +420,6 @@ void KodiSync::setupItemsToRemove()
     }
 
     for (TvShowEpisode* episode : m_episodesToSync) {
-        episode->setSyncNeeded(false);
         int id = findId(episode->files().toStringList(), m_xbmcEpisodes);
         if (id > 0) {
             m_episodesToRemove.append(id);
@@ -430,6 +429,10 @@ void KodiSync::setupItemsToRemove()
 
 void KodiSync::removeItems()
 {
+    if (m_aborted) {
+        return;
+    }
+
     QJsonObject o;
     o.insert("jsonrpc", QString("2.0"));
     o.insert("id", ++m_requestId);
@@ -441,10 +444,7 @@ void KodiSync::removeItems()
         params.insert("movieid", id);
         o.insert("params", params);
         o.insert("method", QString("VideoLibrary.RemoveMovie"));
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onRemoveFinished);
         return;
     }
@@ -456,10 +456,7 @@ void KodiSync::removeItems()
         params.insert("musicvideoid", id);
         o.insert("params", params);
         o.insert("method", QString("VideoLibrary.RemoveMusicVideo"));
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onRemoveFinished);
         return;
     }
@@ -471,10 +468,7 @@ void KodiSync::removeItems()
         params.insert("tvshowid", id);
         o.insert("params", params);
         o.insert("method", QString("VideoLibrary.RemoveTVShow"));
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onRemoveFinished);
         return;
     }
@@ -487,22 +481,23 @@ void KodiSync::removeItems()
         params.insert("episodeid", id);
         o.insert("params", params);
         o.insert("method", QString("VideoLibrary.RemoveEpisode"));
-        QNetworkRequest request(xbmcUrl());
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json");
-        QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+        QNetworkReply* reply = sendRequest(o);
         connect(reply, &QNetworkReply::finished, this, &KodiSync::onRemoveFinished);
         return;
     }
 
-    QTimer::singleShot(m_reloadTimeOut, this, &KodiSync::triggerReload);
+    scheduleReload();
 }
 
 void KodiSync::onRemoveFinished()
 {
-    auto* reply = dynamic_cast<QNetworkReply*>(sender());
-    if (reply != nullptr) {
-        reply->deleteLater();
+    QJsonObject response;
+    if (!readReply(dynamic_cast<QNetworkReply*>(sender()), response)) {
+        return;
+    }
+    if (response.value("result").toString() != "OK") {
+        failSync(tr("Invalid response from Kodi."));
+        return;
     }
 
     ui->progressBar->setValue(ui->progressBar->maximum()
@@ -514,12 +509,16 @@ void KodiSync::onRemoveFinished()
         || !m_episodesToRemove.isEmpty()) {
         removeItems();
     } else {
-        QTimer::singleShot(m_reloadTimeOut, this, &KodiSync::triggerReload);
+        scheduleReload();
     }
 }
 
 void KodiSync::triggerReload()
 {
+    if (m_aborted) {
+        return;
+    }
+
     ui->status->setText(tr("Trigger scan for new items"));
 
     QJsonObject o;
@@ -527,48 +526,49 @@ void KodiSync::triggerReload()
     o.insert("method", QString("VideoLibrary.Scan"));
     o.insert("id", ++m_requestId);
 
-    QNetworkRequest request(xbmcUrl());
-    request.setRawHeader("Content-Type", "application/json");
-    request.setRawHeader("Accept", "application/json");
-    QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+    QNetworkReply* reply = sendRequest(o);
     connect(reply, &QNetworkReply::finished, this, &KodiSync::onScanFinished);
 }
 
 void KodiSync::onScanFinished()
 {
-    auto* reply = dynamic_cast<QNetworkReply*>(QObject::sender());
-    if (reply == nullptr) {
-        qCCritical(generic) << "[KodiSync] dynamic_cast<QNetworkReply*> failed for onScanFinished!";
-
-    } else if (reply->error() != QNetworkReply::NoError) {
-        reply->deleteLater();
-        ui->status->setText(tr("Error: %1").arg(reply->errorString()));
-        qCWarning(generic) << "[KodiSync] Network Error:" << reply->errorString() << "|" << reply->url();
-
-    } else {
-        reply->deleteLater();
-        ui->status->setText(tr("Finished. Kodi is now loading your updated items."));
+    QJsonObject response;
+    if (!readReply(dynamic_cast<QNetworkReply*>(sender()), response)) {
+        return;
+    }
+    if (response.value("result").toString() != "OK") {
+        failSync(tr("Invalid response from Kodi."));
+        return;
     }
 
+    clearSyncNeeded();
+    ui->status->setText(tr("Finished. Kodi is now loading your updated items."));
     ui->buttonSync->setEnabled(true);
 }
 
 void KodiSync::triggerClean()
 {
+    ui->buttonSync->setEnabled(false);
     QJsonObject o;
     o.insert("jsonrpc", QString("2.0"));
     o.insert("method", QString("VideoLibrary.Clean"));
     o.insert("id", ++m_requestId);
 
-    QNetworkRequest request(xbmcUrl());
-    request.setRawHeader("Content-Type", "application/json");
-    request.setRawHeader("Accept", "application/json");
-    QNetworkReply* reply = m_network.post(request, QJsonDocument(o).toJson(QJsonDocument::Compact));
+    QNetworkReply* reply = sendRequest(o);
     connect(reply, &QNetworkReply::finished, this, &KodiSync::onCleanFinished);
 }
 
 void KodiSync::onCleanFinished()
 {
+    QJsonObject response;
+    if (!readReply(dynamic_cast<QNetworkReply*>(sender()), response)) {
+        return;
+    }
+    if (response.value("result").toString() != "OK") {
+        failSync(tr("Invalid response from Kodi."));
+        return;
+    }
+
     ui->status->setText(tr("Finished. Kodi is now cleaning your database."));
     ui->buttonSync->setEnabled(true);
 }
@@ -578,40 +578,40 @@ void KodiSync::updateWatched()
     for (Movie* movie : asConst(m_moviesToSync)) {
         const int id = findId(movie->files().toStringList(), m_xbmcMovies);
         if (id > 0) {
-            movie->blockSignals(true);
+            const bool signalsBlocked = movie->blockSignals(true);
             movie->setPlayCount(m_xbmcMovies.value(id).playCount);
             movie->setLastPlayed(m_xbmcMovies.value(id).lastPlayed);
-            movie->blockSignals(false);
+            movie->blockSignals(signalsBlocked);
+            movie->setSyncNeeded(false);
         } else {
             qCDebug(generic) << "Movie not found" << movie->title();
         }
-        movie->setSyncNeeded(false);
     }
 
     for (Concert* concert : asConst(m_concertsToSync)) {
         const int id = findId(concert->files().toStringList(), m_xbmcConcerts);
         if (id > 0) {
-            concert->blockSignals(true);
+            const bool signalsBlocked = concert->blockSignals(true);
             concert->setPlayCount(m_xbmcConcerts.value(id).playCount);
             concert->setLastPlayed(m_xbmcConcerts.value(id).lastPlayed);
-            concert->blockSignals(false);
+            concert->blockSignals(signalsBlocked);
+            concert->setSyncNeeded(false);
         } else {
             qCDebug(generic) << "Concert not found" << concert->title();
         }
-        concert->setSyncNeeded(false);
     }
 
     for (TvShowEpisode* episode : asConst(m_episodesToSync)) {
         const int id = findId(episode->files().toStringList(), m_xbmcEpisodes);
         if (id > 0) {
-            episode->blockSignals(true);
+            const bool signalsBlocked = episode->blockSignals(true);
             episode->setPlayCount(m_xbmcEpisodes.value(id).playCount);
             episode->setLastPlayed(m_xbmcEpisodes.value(id).lastPlayed);
-            episode->blockSignals(false);
+            episode->blockSignals(signalsBlocked);
+            episode->setSyncNeeded(false);
         } else {
             qCDebug(generic) << "Episode not found" << episode->title();
         }
-        episode->setSyncNeeded(false);
     }
 
     ui->status->setText(tr("Finished. Your items play count and last played date have been updated."));
@@ -676,26 +676,26 @@ bool KodiSync::compareFiles(const QStringList& files, const QStringList& xbmcFil
         QStringList xbmcStack;
         for (const QString& file : xbmcFiles) {
             QStringList parts = splitFile(file);
-            if (parts.count() < level) {
+            if (parts.count() <= level) {
                 return false;
             }
             QStringList partsNew;
             for (int i = 0; i <= level; ++i) {
                 partsNew << parts.takeLast();
             }
-            xbmcStack << partsNew.join("/");
+            xbmcStack << partsNew.join("/").toCaseFolded();
         }
 
         for (const QString& file : files) {
             QStringList parts = splitFile(file);
-            if (parts.count() < level) {
+            if (parts.count() <= level) {
                 return false;
             }
             QStringList partsNew;
             for (int i = 0; i <= level; ++i) {
                 partsNew << parts.takeLast();
             }
-            stack << partsNew.join("/");
+            stack << partsNew.join("/").toCaseFolded();
         }
 
         std::sort(stack.begin(), stack.end());
