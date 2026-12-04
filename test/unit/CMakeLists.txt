@@ -15,6 +15,11 @@ target_sources(
     data/testResumeTime.cpp
     export/test.ExportTemplateLoader.cpp
     export/testCsvExport.cpp
+    export/testCsvMovieExport.cpp
+    export/testCsvTvShowExport.cpp
+    export/testCsvTvEpisodeExport.cpp
+    export/testCsvConcertExport.cpp
+    export/testCsvMusicExport.cpp
     export/testTableWriter.cpp
     file/testNameFormatter.cpp
     file/testStackedBaseName.cpp
