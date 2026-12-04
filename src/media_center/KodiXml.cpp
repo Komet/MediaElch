@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <array>
@@ -930,6 +931,7 @@ bool KodiXml::saveTvShow(TvShow* show)
     show->setNfoContent(xmlContent);
     m_persistence.tvShows.update(show);
 
+    bool success = true;
     for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowNfo)) {
         QString saveFilePath = show->dir().filePath(dataFile.saveFileName(""));
         QDir saveFileDir = QFileInfo(saveFilePath).dir();
@@ -939,44 +941,55 @@ bool KodiXml::saveTvShow(TvShow* show)
         QFile file(saveFilePath);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             qCWarning(generic) << "[KodiXml] NFO file could not be opened for writing" << file.fileName();
-            return false;
+            success = false;
+            continue;
         }
         file.write(xmlContent);
         file.close();
     }
 
-    for (const auto imageType : TvShow::imageTypes()) {
+    for (const ImageType imageType : TvShow::imageTypes()) {
         DataFileType dataFileType = DataFile::dataFileTypeForImageType(imageType);
         if (show->imageHasChanged(imageType) && !show->image(imageType).isNull()) {
-            auto dataFiles = m_settings.dataFiles(dataFileType);
+            QVector<DataFile> dataFiles = m_settings.dataFiles(dataFileType);
             for (DataFile& dataFile : dataFiles) {
                 QString saveFileName = dataFile.saveFileName("");
-                saveFile(show->dir().filePath(saveFileName), show->image(imageType));
+                if (!saveFile(show->dir().filePath(saveFileName), show->image(imageType))) {
+                    success = false;
+                }
             }
         }
         if (show->imagesToRemove().contains(imageType)) {
-            auto dataFiles = m_settings.dataFiles(dataFileType);
+            QVector<DataFile> dataFiles = m_settings.dataFiles(dataFileType);
             for (DataFile& dataFile : dataFiles) {
                 QString saveFileName = dataFile.saveFileName("");
-                QFile(show->dir().filePath(saveFileName)).remove();
+                QFile file(show->dir().filePath(saveFileName));
+                if (file.exists() && !file.remove()) {
+                    success = false;
+                }
             }
         }
     }
 
-    for (const auto imageType : TvShow::seasonImageTypes()) {
+    for (const ImageType imageType : TvShow::seasonImageTypes()) {
         DataFileType dataFileType = DataFile::dataFileTypeForImageType(imageType);
         for (const SeasonNumber& season : show->seasons()) {
             if (show->seasonImageHasChanged(season, imageType) && !show->seasonImage(season, imageType).isNull()) {
                 for (DataFile dataFile : m_settings.dataFiles(dataFileType)) {
                     QString saveFileName = dataFile.saveFileName("", season);
-                    saveFile(show->dir().filePath(saveFileName), show->seasonImage(season, imageType));
+                    if (!saveFile(show->dir().filePath(saveFileName), show->seasonImage(season, imageType))) {
+                        success = false;
+                    }
                 }
             }
             if (show->imagesToRemove().contains(imageType)
                 && show->imagesToRemove().value(imageType).contains(season)) {
                 for (DataFile dataFile : m_settings.dataFiles(dataFileType)) {
                     QString saveFileName = dataFile.saveFileName("", season);
-                    QFile(show->dir().filePath(saveFileName)).remove();
+                    QFile file(show->dir().filePath(saveFileName));
+                    if (file.exists() && !file.remove()) {
+                        success = false;
+                    }
                 }
             }
         }
@@ -1009,7 +1022,7 @@ bool KodiXml::saveTvShow(TvShow* show)
         }
     }
 
-    return true;
+    return success;
 }
 
 /**
@@ -1254,12 +1267,10 @@ bool KodiXml::saveFile(QString filename, QByteArray data)
     if (!saveFileDir.exists()) {
         saveFileDir.mkpath(".");
     }
-    QFile file(filename);
+    QSaveFile file(filename);
 
     if (file.open(QIODevice::WriteOnly)) {
-        file.write(data);
-        file.close();
-        return true;
+        return file.write(data) == data.size() && file.commit();
     }
     return false;
 }

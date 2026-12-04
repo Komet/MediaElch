@@ -1,6 +1,10 @@
 add_executable(
-  mediaelch_test_ui main.cpp testLibraryWorkflows.cpp testRatingsWidget.cpp
-                    testUiTestHelpers.cpp
+  mediaelch_test_ui
+  main.cpp
+  testLibraryWorkflows.cpp
+  testRatingsWidget.cpp
+  testShowArtwork.cpp
+  testUiTestHelpers.cpp
 )
 
 target_link_libraries(

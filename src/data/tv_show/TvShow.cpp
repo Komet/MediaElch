@@ -281,10 +281,12 @@ bool TvShow::saveData(MediaCenterInterface* mediaCenterInterface)
         m_infoLoaded = saved;
     }
 
-    setSyncNeeded(true);
-    setChanged(false);
-    clearImages();
-    clearExtraFanartData();
+    if (saved) {
+        setSyncNeeded(true);
+        setChanged(false);
+        clearImages();
+        clearExtraFanartData();
+    }
     return saved;
 }
 
@@ -388,6 +390,7 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
  */
 void TvShow::clearImages()
 {
+    m_imagesToRemove.clear();
     m_images.clear();
     m_seasonImages.clear();
     m_hasImageChanged.clear();
@@ -1242,7 +1245,8 @@ void TvShow::removeImage(ImageType type, SeasonNumber season)
                 m_hasSeasonImageChanged.insert(season, QMap<ImageType, bool>());
             }
             m_hasSeasonImageChanged[season].insert(type, false);
-        } else if (!m_imagesToRemove.contains(type)) {
+        }
+        if (!m_imagesToRemove.contains(type)) {
             m_imagesToRemove.insert(type, QVector<SeasonNumber>{season});
         } else if (m_imagesToRemove.contains(type) && !m_imagesToRemove.value(type).contains(season)) {
             m_imagesToRemove[type].append(season);
@@ -1251,9 +1255,8 @@ void TvShow::removeImage(ImageType type, SeasonNumber season)
         if (!m_images.value(type, QByteArray()).isNull()) {
             m_images.insert(type, QByteArray());
             m_hasImageChanged.insert(type, false);
-        } else {
-            m_imagesToRemove.insert(type, QVector<SeasonNumber>{SeasonNumber::NoSeason});
         }
+        m_imagesToRemove.insert(type, QVector<SeasonNumber>{SeasonNumber::NoSeason});
     }
 
     setChanged(true);
@@ -1289,6 +1292,7 @@ QByteArray TvShow::seasonImage(SeasonNumber season, ImageType imageType)
 
 void TvShow::setImage(ImageType imageType, QByteArray image)
 {
+    m_imagesToRemove.remove(imageType);
     m_images.insert(imageType, image);
     m_hasImageChanged.insert(imageType, true);
     setChanged(true);
@@ -1296,6 +1300,14 @@ void TvShow::setImage(ImageType imageType, QByteArray image)
 
 void TvShow::setSeasonImage(SeasonNumber season, ImageType imageType, QByteArray image)
 {
+    auto removed = m_imagesToRemove.find(imageType);
+    if (removed != m_imagesToRemove.end()) {
+        removed->removeAll(season);
+        if (removed->isEmpty()) {
+            m_imagesToRemove.erase(removed);
+        }
+    }
+
     if (!m_seasonImages.contains(season)) {
         m_seasonImages.insert(season, QMap<ImageType, QByteArray>());
     }
