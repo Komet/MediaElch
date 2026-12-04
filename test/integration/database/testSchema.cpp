@@ -3,10 +3,32 @@
 #include "database/Database.h"
 #include "test/helpers/resource_dir.h"
 
+#include <QCoreApplication>
 #include <QFile>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QTemporaryDir>
 
 namespace {
+
+void requireFatalInitialization(const QString& path)
+{
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("MEDIAELCH_TEST_DATABASE_PATH", path);
+    environment.insert("QT_FORCE_STDERR_LOGGING", "1");
+
+    QProcess process;
+    process.setProcessEnvironment(environment);
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    process.start(QCoreApplication::applicationFilePath(), {"Initialize database in a subprocess"});
+    REQUIRE(process.waitForStarted());
+    REQUIRE(process.waitForFinished(30000));
+
+    const QByteArray output = process.readAll();
+    INFO(output.toStdString());
+    REQUIRE(process.exitStatus() == QProcess::CrashExit);
+    REQUIRE(output.contains("Fatal database error"));
+}
 
 void applyMigration(QSqlDatabase db, const QString& filename)
 {
@@ -21,6 +43,15 @@ void applyMigration(QSqlDatabase db, const QString& filename)
 }
 
 } // namespace
+
+TEST_CASE("Initialize database in a subprocess", "[.][database-child]")
+{
+    const QString path = qEnvironmentVariable("MEDIAELCH_TEST_DATABASE_PATH");
+    REQUIRE_FALSE(path.isEmpty());
+
+    qInstallMessageHandler(nullptr);
+    Database database{path};
+}
 
 TEST_CASE("Ensure Schema is Up-To-Date", "[database][schema]")
 {
@@ -46,7 +77,7 @@ TEST_CASE("Ensure Schema is Up-To-Date", "[database][schema]")
     QSqlQuery query(database.db());
     REQUIRE(query.exec("SELECT value FROM settings WHERE idSettings=1"));
     REQUIRE(query.next());
-    CHECK(query.value(0).toInt() == 18);
+    CHECK(query.value(0).toInt() == Database::schemaVersion());
 }
 
 TEST_CASE("Upgrade each supported database version without losing unrelated data", "[database][schema]")
@@ -94,7 +125,7 @@ TEST_CASE("Upgrade each supported database version without losing unrelated data
         QSqlQuery query(upgraded.db());
         REQUIRE(query.exec("SELECT value FROM settings WHERE idSettings=1"));
         REQUIRE(query.next());
-        CHECK(query.value(0).toInt() == 18);
+        CHECK(query.value(0).toInt() == Database::schemaVersion());
         query.finish();
         REQUIRE(query.exec("PRAGMA index_info(id_label_filename_idx)"));
         REQUIRE(query.next());
@@ -103,4 +134,124 @@ TEST_CASE("Upgrade each supported database version without losing unrelated data
     Database reopened{path};
     CHECK(test::rowCount(reopened.db(), "importCache") == 1);
     CHECK(test::rowCount(reopened.db(), "labels") == 1);
+}
+
+TEST_CASE("Versions below 14 rebuild the legacy schema", "[database][schema]")
+{
+    const int version = GENERATE(-1, 0, 13);
+    CAPTURE(version);
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString path = dir.filePath("legacy.sqlite");
+    {
+        QSqlDatabase rawDatabase = QSqlDatabase::addDatabase("QSQLITE", path);
+        rawDatabase.setDatabaseName(path);
+        REQUIRE(rawDatabase.open());
+        applyMigration(rawDatabase, "000_settings.sql");
+        test::executeSql(rawDatabase, QStringLiteral("INSERT INTO settings VALUES(1, '%1')").arg(version));
+        test::executeSql(rawDatabase, "CREATE TABLE labels(legacyColumn TEXT)");
+        test::executeSql(rawDatabase, "INSERT INTO labels VALUES('old')");
+    }
+    QSqlDatabase::removeDatabase(path);
+
+    Database upgraded{path};
+
+    CHECK(test::rowCount(upgraded.db(), "labels") == 0);
+
+    QSqlQuery query(upgraded.db());
+    REQUIRE(query.exec("SELECT color, fileName FROM labels"));
+    query.finish();
+
+    REQUIRE(query.exec("SELECT value FROM settings WHERE idSettings=1"));
+    REQUIRE(query.next());
+    CHECK(query.value(0).toInt() == Database::schemaVersion());
+}
+
+TEST_CASE("Initialize a database containing only unrelated tables", "[database][schema]")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString path = dir.filePath("cache.sqlite");
+    {
+        QSqlDatabase rawDatabase = QSqlDatabase::addDatabase("QSQLITE", path);
+        rawDatabase.setDatabaseName(path);
+        REQUIRE(rawDatabase.open());
+        test::executeSql(rawDatabase, "CREATE TABLE unrelated(value TEXT)");
+        test::executeSql(rawDatabase, "INSERT INTO unrelated VALUES('keep')");
+    }
+    QSqlDatabase::removeDatabase(path);
+
+    Database database{path};
+
+    CHECK(database.db().isOpen());
+    CHECK(test::rowCount(database.db(), "unrelated") == 1);
+
+    QSqlQuery query(database.db());
+    REQUIRE(query.exec("SELECT value FROM settings WHERE idSettings=1"));
+    REQUIRE(query.next());
+    CHECK(query.value(0).toInt() == Database::schemaVersion());
+}
+
+TEST_CASE("Untrusted schema versions never reset an existing database", "[database][schema]")
+{
+    const QString fault = GENERATE("invalid", "future", "missing-row", "unreadable");
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto path = dir.filePath("cache.sqlite");
+    {
+        Database database{path};
+        test::executeSql(database.db(), "INSERT INTO labels(color,fileName) VALUES(1,'keep')");
+        if (fault == "invalid") {
+            test::executeSql(database.db(), "UPDATE settings SET value='broken'");
+        } else if (fault == "future") {
+            test::executeSql(database.db(), "UPDATE settings SET value='999'");
+        } else if (fault == "missing-row") {
+            test::executeSql(database.db(), "DELETE FROM settings");
+        } else {
+            test::executeSql(database.db(), "ALTER TABLE settings RENAME TO unreadable_settings");
+            test::executeSql(database.db(), "CREATE TABLE settings(idSettings INTEGER, wrongColumn TEXT)");
+        }
+    }
+    requireFatalInitialization(path);
+
+    {
+        QSqlDatabase rawDatabase = QSqlDatabase::addDatabase("QSQLITE", path);
+        rawDatabase.setDatabaseName(path);
+        REQUIRE(rawDatabase.open());
+
+        CHECK(test::rowCount(rawDatabase, "labels") == 1);
+    }
+    QSqlDatabase::removeDatabase(path);
+}
+
+TEST_CASE("Failed migrations roll back both schema and version changes", "[database][schema]")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto path = dir.filePath("cache.sqlite");
+    {
+        Database database{path};
+        test::executeSql(database.db(), "UPDATE settings SET value='17'");
+        test::executeSql(database.db(), "INSERT INTO labels(color,fileName) VALUES(1,'keep')");
+        test::executeSql(database.db(), "ALTER TABLE labels RENAME TO saved_labels");
+    }
+    requireFatalInitialization(path);
+
+    {
+        QSqlDatabase rawDatabase = QSqlDatabase::addDatabase("QSQLITE", path);
+        rawDatabase.setDatabaseName(path);
+        REQUIRE(rawDatabase.open());
+
+        CHECK(test::rowCount(rawDatabase, "saved_labels") == 1);
+
+        QSqlQuery query(rawDatabase);
+        REQUIRE(query.exec("SELECT value FROM settings WHERE idSettings=1"));
+        REQUIRE(query.next());
+        CHECK(query.value(0).toInt() == 17);
+        query.finish();
+
+        REQUIRE(query.exec("SELECT name FROM sqlite_master WHERE name='id_label_filename_idx'"));
+        REQUIRE(query.next());
+    }
+    QSqlDatabase::removeDatabase(path);
 }
