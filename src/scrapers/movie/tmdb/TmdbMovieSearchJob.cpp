@@ -4,6 +4,7 @@
 
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <QUrlQuery>
 
 namespace mediaelch {
 namespace scraper {
@@ -17,7 +18,7 @@ void TmdbMovieSearchJob::doStart()
 {
     QString searchStr = QString(config().query).replace("-", " ").trimmed();
 
-    if (searchStr.isEmpty()) {
+    if (searchStr.isEmpty() || config().maxResults <= 0) {
         // searching without a query results in a network error
         emitFinished();
         return;
@@ -69,39 +70,45 @@ void TmdbMovieSearchJob::doStart()
         }
     }
 
-    m_api.sendGetRequest(config().locale, url, [this](QJsonDocument json, ScraperError error) {
+    loadPage(url);
+}
+
+void TmdbMovieSearchJob::loadPage(const QUrl& url)
+{
+    m_api.sendGetRequest(config().locale, url, [this, url](QJsonDocument json, ScraperError error) {
         if (error.hasError()) {
             setScraperError(error);
             emitFinished();
             return;
         }
 
-        int nextPage = -1;
-        parseSearch(json.object(), &nextPage);
+        const auto object = json.object();
+        parseSearch(object);
 
-        if (nextPage == -1) {
-            // no more pages to look for
+        if (!object.value("results").isArray() || m_results.size() >= config().maxResults
+            || m_currentSearchPage >= MAX_SEARCH_PAGES || m_currentSearchPage >= object.value("total_pages").toInt(0)) {
             emitFinished();
             return;
         }
 
-        m_currentSearchPage = nextPage;
-
-        // TODO: Load next search page
-        emitFinished();
+        ++m_currentSearchPage;
+        QUrl nextUrl(url);
+        QUrlQuery query(nextUrl);
+        query.removeAllQueryItems("page");
+        query.addQueryItem("page", QString::number(m_currentSearchPage));
+        nextUrl.setQuery(query);
+        loadPage(nextUrl);
     });
 }
 
-void TmdbMovieSearchJob::parseSearch(const QJsonObject& json, int* nextPage)
+void TmdbMovieSearchJob::parseSearch(const QJsonObject& json)
 {
-    // only get the first 3 pages
-    if (m_currentSearchPage < json.value("total_pages").toInt() && m_currentSearchPage < 3) {
-        *nextPage = m_currentSearchPage + 1;
-    }
-
     if (json.value("results").isArray()) {
         const auto jsonResults = json.value("results").toArray();
         for (const auto& it : jsonResults) {
+            if (m_results.size() >= config().maxResults) {
+                break;
+            }
             const auto resultObj = it.toObject();
             if (resultObj.value("id").toInt() == 0) {
                 continue;

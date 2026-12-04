@@ -72,7 +72,7 @@ public:
     static QString apiKey();
 
 public:
-    void sendGetRequest(const Locale& locale, const QUrl& url, ApiCallback callback);
+    virtual void sendGetRequest(const Locale& locale, const QUrl& url, ApiCallback callback);
 
     void searchForShow(const Locale& locale, const QString& query, bool includeAdult, ApiCallback callback);
     void loadShowInfos(const Locale& locale, const TmdbId& id, ApiCallback callback);

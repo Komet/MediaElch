@@ -3,6 +3,7 @@
 #include "scrapers/movie/MovieSearchJob.h"
 
 #include <QJsonObject>
+#include <QUrl>
 
 namespace mediaelch {
 namespace scraper {
@@ -21,12 +22,14 @@ public:
 
 private:
     /// \brief Parses the JSON search results
-    /// \param nextPage This will hold the next page to get, -1 if there are no more pages
-    void parseSearch(const QJsonObject& json, int* nextPage);
+    void parseSearch(const QJsonObject& json);
+    void loadPage(const QUrl& url);
 
 private:
+    static constexpr int MAX_SEARCH_PAGES = 10;
+
     TmdbApi& m_api;
-    int m_currentSearchPage = 0;
+    int m_currentSearchPage = 1;
 };
 
 } // namespace scraper
