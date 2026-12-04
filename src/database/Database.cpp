@@ -275,6 +275,11 @@ bool Database::migrateToVersion(int& version, int targetVersion, const QStringLi
 
 bool Database::setupDatabase()
 {
+    // SQLite requires changing durability outside a transaction.
+    if (!applyPragmas()) {
+        return false;
+    }
+
     SqliteTransaction transaction(*m_db);
     if (!transaction.isActive()) {
         m_initializationError = "Could not start schema transaction";
@@ -305,13 +310,13 @@ bool Database::setupDatabase()
         m_initializationError = "Could not commit schema migration";
         return false;
     }
-    return applyPragmas();
+    return true;
 }
 
 bool Database::applyPragmas()
 {
     QSqlQuery query(*m_db);
-    for (const auto& sql : {"PRAGMA synchronous=0", "PRAGMA journal_mode=WAL", "PRAGMA cache_size=20000"}) {
+    for (const auto& sql : {"PRAGMA synchronous=FULL", "PRAGMA journal_mode=WAL", "PRAGMA cache_size=20000"}) {
         if (!query.exec(sql)) {
             m_initializationError = query.lastError().text();
             return false;
