@@ -80,6 +80,9 @@ private:
     static bool isLocalFile(const QUrl& url);
 
     void logCurrentDownloads() const;
+    /// \return True if an asynchronous network request was started, false if completed locally.
+    ELCH_NODISCARD bool startDownload(DownloadManagerElement download);
+    void finishDownload(DownloadManagerElement download);
 
     QVector<QNetworkReply*> m_currentReplies;
     QQueue<DownloadManagerElement> m_queue;

@@ -32,6 +32,7 @@ target_sources(
     media/testFileFilter.cpp
     media/testImageUtils.cpp
     network/testNetworkRequest.cpp
+    network/testDownloadManager.cpp
     model/testMovieModel.cpp
     model/testTvShowModel.cpp
     model/testConcertModel.cpp
