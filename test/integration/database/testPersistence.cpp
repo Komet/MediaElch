@@ -284,6 +284,8 @@ TEST_CASE("Roll back movie files and content when replacing subtitles fails", "[
     mediaelch::MoviePersistence persistence{database};
     Movie movie{oldFiles.toStringList()};
     movie.setNfoContent(QStringLiteral("before"));
+    movie.images().setHasImage(ImageType::MoviePoster, true);
+    movie.setDiscType(DiscType::BluRay);
     auto* subtitle = new Subtitle(&movie);
     subtitle->setFiles({QStringLiteral("old.srt")});
     subtitle->setLanguage(QStringLiteral("en"));
@@ -294,14 +296,20 @@ TEST_CASE("Roll back movie files and content when replacing subtitles fails", "[
     QSqlQuery query(database.db());
     REQUIRE(query.exec("CREATE TEMP TRIGGER fail_subtitle BEFORE INSERT ON movieSubtitles "
                        "BEGIN SELECT RAISE(ABORT, 'test failure'); END"));
+
     movie.setNfoContent(QStringLiteral("after"));
+    movie.images().setHasImage(ImageType::MoviePoster, false);
+    movie.setDiscType(DiscType::Dvd);
     movie.setFiles(newFiles);
     subtitle->setFiles({QStringLiteral("new.srt")});
+
     persistence.update(&movie);
 
-    REQUIRE(query.exec("SELECT content FROM movies"));
+    REQUIRE(query.exec("SELECT content, hasPoster, discType FROM movies"));
     REQUIRE(query.next());
     CHECK(query.value(0).toString() == QStringLiteral("before"));
+    CHECK(query.value(1).toBool());
+    CHECK(query.value(2).toInt() == static_cast<int>(DiscType::BluRay));
     query.finish();
     REQUIRE(query.exec("SELECT file FROM movieFiles"));
     REQUIRE(query.next());

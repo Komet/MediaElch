@@ -13,6 +13,7 @@ target_sources(
     export/testSimpleExport.cpp
     file/testPath.cpp
     media/testMediaInfoFile.cpp
+    media_center/testKodiMovieArtwork.cpp
     media_center/testKodi_v18_concert.cpp
     media_center/testKodi_v18_episode.cpp
     media_center/testKodi_v18_movie.cpp

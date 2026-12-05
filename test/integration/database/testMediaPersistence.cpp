@@ -34,6 +34,14 @@ TEST_CASE("Movies round trip metadata, files, labels, artwork and subtitles", "[
 {
     const bool imagesPresent = GENERATE(false, true);
     const bool emptyUpdate = GENERATE(false, true);
+    const ImageType selectedImage = GENERATE(ImageType::MoviePoster,
+        ImageType::MovieBackdrop,
+        ImageType::MovieLogo,
+        ImageType::MovieClearArt,
+        ImageType::MovieCdArt,
+        ImageType::MovieBanner,
+        ImageType::MovieThumb);
+    CAPTURE(imagesPresent, emptyUpdate, selectedImage);
 
     Database database{QStringLiteral(":memory:")};
     MoviePersistence persistence{database};
@@ -51,7 +59,7 @@ TEST_CASE("Movies round trip metadata, files, labels, artwork and subtitles", "[
     movie.setLabel(ColorLabel::Red);
 
     for (const auto type : Movie::imageTypes()) {
-        movie.images().setHasImage(type, imagesPresent);
+        movie.images().setHasImage(type, type == selectedImage ? imagesPresent : !imagesPresent);
     }
     movie.images().setHasExtraFanarts(imagesPresent);
     auto* subtitle = addSubtitle(movie, {"one.idx", "one.sub"}, "de", true);
@@ -76,7 +84,7 @@ TEST_CASE("Movies round trip metadata, files, labels, artwork and subtitles", "[
     CHECK_FALSE(loaded->hasChanged());
 
     for (const auto type : Movie::imageTypes()) {
-        CHECK(loaded->hasImage(type) == imagesPresent);
+        CHECK(loaded->hasImage(type) == (type == selectedImage ? imagesPresent : !imagesPresent));
     }
     CHECK(loaded->images().hasExtraFanarts() == imagesPresent);
 
@@ -87,8 +95,20 @@ TEST_CASE("Movies round trip metadata, files, labels, artwork and subtitles", "[
     CHECK_FALSE(loaded->subtitles().first()->changed());
 
     movie.setFiles(replacementFiles);
+
+    for (const auto type : Movie::imageTypes()) {
+        movie.images().setHasImage(type, type == selectedImage ? !imagesPresent : imagesPresent);
+    }
+    movie.images().setHasExtraFanarts(!imagesPresent);
+
+    movie.setInSeparateFolder(!imagesPresent);
+    movie.setDiscType(DiscType::Dvd);
+    const auto updatedModified = modified.addDays(1);
+    movie.setFileLastModified(updatedModified);
+
     const QString updatedNfo = emptyUpdate ? QString() : QStringLiteral("<updated>ä's 日本語</updated>");
     movie.setNfoContent(updatedNfo);
+
     subtitle->setFiles({"new.srt"});
     subtitle->setLanguage(QString());
     subtitle->setForced(false);
@@ -98,6 +118,15 @@ TEST_CASE("Movies round trip metadata, files, labels, artwork and subtitles", "[
     movies = persistence.moviesInDirectory(firstDirectory, &owner);
     REQUIRE(movies.size() == 1);
     CHECK(movies.first()->nfoContent() == updatedNfo);
+    CHECK(movies.first()->fileLastModified() == updatedModified);
+    CHECK(movies.first()->discType() == DiscType::Dvd);
+    CHECK(movies.first()->inSeparateFolder() == !imagesPresent);
+
+    for (const auto type : Movie::imageTypes()) {
+        CHECK(movies.first()->hasImage(type) == (type == selectedImage ? !imagesPresent : imagesPresent));
+    }
+    CHECK(movies.first()->images().hasExtraFanarts() == !imagesPresent);
+
     CHECK(movies.first()->files().toStringList() == replacementFiles.toStringList());
 
     REQUIRE(movies.first()->subtitles().size() == 1);
