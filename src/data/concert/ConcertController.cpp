@@ -5,6 +5,7 @@
 #include "log/Log.h"
 #include "media/ImageCache.h"
 #include "media/ImageUtils.h"
+#include "media/MediaInfoFile.h"
 #include "media/NameFormatter.h"
 #include "media_center/MediaCenterInterface.h"
 #include "network/DownloadManager.h"
@@ -131,8 +132,10 @@ void ConcertController::loadData(TmdbId id,
 
 bool ConcertController::loadStreamDetailsFromFile()
 {
+    const AdvancedSettings& advanced = *Settings::instance()->advanced();
+    const mediaelch::MediaInfoConfig mediaInfoConfig{advanced.audioCodecMappings(), advanced.videoCodecMappings()};
     using namespace std::chrono;
-    const bool success = m_concert->streamDetails()->loadStreamDetails();
+    const bool success = m_concert->streamDetails()->loadStreamDetails(mediaInfoConfig);
     if (!success) {
         return false;
     }

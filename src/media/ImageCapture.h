@@ -26,6 +26,7 @@ public:
         StreamDetails* streamDetails,
         ThumbnailDimensions dim,
         QImage& img,
+        const MediaInfoConfig& config,
         bool cropFromCenter = false);
 };
 

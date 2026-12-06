@@ -112,7 +112,7 @@ void StreamDetails::clear()
     m_availableQualities.clear();
 }
 
-bool StreamDetails::loadStreamDetails()
+bool StreamDetails::loadStreamDetails(const mediaelch::MediaInfoConfig& config)
 {
     m_hasLoadedStreamDetails = true;
     if (m_files.isEmpty()) {
@@ -154,7 +154,7 @@ bool StreamDetails::loadStreamDetails()
         }
     }
 
-    return loadWithLibrary();
+    return loadWithLibrary(config);
 }
 
 void StreamDetails::setLoaded(bool loaded)
@@ -172,7 +172,7 @@ bool StreamDetails::hasLoaded() const
     return m_hasLoadedStreamDetails;
 }
 
-bool StreamDetails::loadWithLibrary()
+bool StreamDetails::loadWithLibrary(const mediaelch::MediaInfoConfig& config)
 {
     mediaelch::FilePath filePath = m_files.first();
     if (m_files.size() == 1 && filePath.toString().endsWith("index.bdmv")) {
@@ -184,7 +184,7 @@ bool StreamDetails::loadWithLibrary()
         }
     }
 
-    MediaInfoFile mi(filePath.toString());
+    MediaInfoFile mi(filePath.toString(), config);
 
     // It could be that MediaInfo wasn't loaded successfully.
     if (!mi.isReady()) {
@@ -197,7 +197,7 @@ bool StreamDetails::loadWithLibrary()
 
     if (m_files.size() > 1) {
         for (const mediaelch::FilePath& file : m_files) {
-            const MediaInfoFile mediaFile(file.toString());
+            const MediaInfoFile mediaFile(file.toString(), config);
             // cast is fine here; if there indeed are files that long, loosing precision is not too bad.
             duration += std::chrono::seconds(qRound(static_cast<double>(mediaFile.duration(0).count()) / 1000.));
         }

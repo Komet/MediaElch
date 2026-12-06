@@ -5,6 +5,7 @@
 #include "log/Log.h"
 #include "media/ImageCache.h"
 #include "media/ImageUtils.h"
+#include "media/MediaInfoFile.h"
 #include "media/NameFormatter.h"
 #include "media_center/MediaCenterInterface.h"
 #include "network/DownloadManager.h"
@@ -241,9 +242,11 @@ void MovieController::loadData(QHash<mediaelch::scraper::MovieScraper*, mediaelc
 
 bool MovieController::loadStreamDetailsFromFile()
 {
+    const AdvancedSettings& advanced = *Settings::instance()->advanced();
+    const mediaelch::MediaInfoConfig mediaInfoConfig{advanced.audioCodecMappings(), advanced.videoCodecMappings()};
     using namespace std::chrono;
     using namespace std::chrono_literals;
-    bool success = m_movie->streamDetails()->loadStreamDetails();
+    bool success = m_movie->streamDetails()->loadStreamDetails(mediaInfoConfig);
     if (!success) {
         return false;
     }

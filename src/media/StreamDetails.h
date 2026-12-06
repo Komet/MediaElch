@@ -7,6 +7,10 @@
 #include <QObject>
 #include <QVector>
 
+namespace mediaelch {
+struct MediaInfoConfig;
+}
+
 /// This class makes use of libmediainfo and handles
 /// video and audio stream details as well as subtitles
 class StreamDetails : public QObject
@@ -55,7 +59,7 @@ public:
     ELCH_NODISCARD static QVector<QString> hdrTypes();
 
     /// \brief Loads stream details from the file. Returns true if successful.
-    ELCH_NODISCARD bool loadStreamDetails();
+    ELCH_NODISCARD bool loadStreamDetails(const mediaelch::MediaInfoConfig& config);
     /// \brief Indicates whether the stream details were loaded at least once.
     /// \details Returns true, f the stream details were either loaded through
     ///          \see loadStreamDetails or if set through \see setLoaded.
@@ -88,7 +92,7 @@ public:
     QStringList allSubtitleLanguages() const;
 
 private:
-    bool loadWithLibrary();
+    bool loadWithLibrary(const mediaelch::MediaInfoConfig& config);
 
     mediaelch::FileList m_files;
     QMap<VideoDetails, QString> m_videoDetails;

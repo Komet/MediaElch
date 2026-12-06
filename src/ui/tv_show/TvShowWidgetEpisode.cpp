@@ -9,6 +9,7 @@
 #include "log/Log.h"
 #include "media/ImageCache.h"
 #include "media/ImageCapture.h"
+#include "media/MediaInfoFile.h"
 #include "ui/UiUtils.h"
 #include "ui/image/ImageDialog.h"
 #include "ui/main/MainWindow.h"
@@ -1280,7 +1281,10 @@ void TvShowWidgetEpisode::onCaptureImage(ImageType type)
     }
     auto dimensions = Settings::instance()->advanced()->episodeThumbnailDimensions();
     QImage img;
-    if (!ImageCapture::captureImage(m_episode->files().first(), m_episode->streamDetails(), dimensions, img, false)) {
+    const AdvancedSettings& advanced = *Settings::instance()->advanced();
+    const mediaelch::MediaInfoConfig mediaInfoConfig{advanced.audioCodecMappings(), advanced.videoCodecMappings()};
+    if (!ImageCapture::captureImage(
+            m_episode->files().first(), m_episode->streamDetails(), dimensions, img, mediaInfoConfig, false)) {
         return;
     }
 

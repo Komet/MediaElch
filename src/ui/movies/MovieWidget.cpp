@@ -9,6 +9,7 @@
 #include "log/Log.h"
 #include "media/ImageCache.h"
 #include "media/ImageCapture.h"
+#include "media/MediaInfoFile.h"
 #include "scrapers/movie/custom/CustomMovieScraper.h"
 #include "ui/UiUtils.h"
 #include "ui/image/ImageDialog.h"
@@ -1580,7 +1581,10 @@ void MovieWidget::onCaptureImage(ImageType type)
     }
 
     QImage img;
-    if (!ImageCapture::captureImage(m_movie->files().first(), m_movie->streamDetails(), dimensions, img, true)) {
+    const AdvancedSettings& advanced = *Settings::instance()->advanced();
+    const mediaelch::MediaInfoConfig mediaInfoConfig{advanced.audioCodecMappings(), advanced.videoCodecMappings()};
+    if (!ImageCapture::captureImage(
+            m_movie->files().first(), m_movie->streamDetails(), dimensions, img, mediaInfoConfig, true)) {
         return;
     }
 
