@@ -1,4 +1,6 @@
 #include "ui/settings/ExportSettingsWidget.h"
+
+#include "globals/Manager.h"
 #include "ui_ExportSettingsWidget.h"
 
 #include "export/ExportTemplateLoader.h"
@@ -13,9 +15,9 @@ ExportSettingsWidget::ExportSettingsWidget(QWidget* parent) : QWidget(parent), u
     ui->exportTemplates->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
 
     // clang-format off
-    connect(ExportTemplateLoader::instance(this), &ExportTemplateLoader::sigTemplateInstalled,   this, &ExportSettingsWidget::onTemplateInstalled);
-    connect(ExportTemplateLoader::instance(this), &ExportTemplateLoader::sigTemplateUninstalled, this, &ExportSettingsWidget::onTemplateUninstalled);
-    connect(ExportTemplateLoader::instance(this), &ExportTemplateLoader::sigTemplatesLoaded,     this, &ExportSettingsWidget::onTemplatesLoaded);
+    connect(Manager::instance()->exportTemplateLoader(), &ExportTemplateLoader::sigTemplateInstalled,   this, &ExportSettingsWidget::onTemplateInstalled);
+    connect(Manager::instance()->exportTemplateLoader(), &ExportTemplateLoader::sigTemplateUninstalled, this, &ExportSettingsWidget::onTemplateUninstalled);
+    connect(Manager::instance()->exportTemplateLoader(), &ExportTemplateLoader::sigTemplatesLoaded,     this, &ExportSettingsWidget::onTemplatesLoaded);
     // clang-format on
 }
 
@@ -84,5 +86,5 @@ void ExportSettingsWidget::onTemplateUninstalled(ExportTemplate* exportTemplate,
 
 void ExportSettingsWidget::loadRemoteTemplates()
 {
-    ExportTemplateLoader::instance()->getRemoteTemplates();
+    Manager::instance()->exportTemplateLoader()->getRemoteTemplates();
 }

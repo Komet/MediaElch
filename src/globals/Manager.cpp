@@ -4,6 +4,7 @@
 #include <QDesktopServices>
 #include <QSqlQuery>
 
+#include "export/ExportTemplateLoader.h"
 #include "globals/Globals.h"
 #include "media/ImageCache.h"
 #include "media_center/KodiXml.h"
@@ -234,4 +235,12 @@ mediaelch::KodiSyncSettings* Manager::kodiSyncSettings()
 ImageCache* Manager::imageCache()
 {
     return m_imageCache;
+}
+
+ExportTemplateLoader* Manager::exportTemplateLoader()
+{
+    if (m_exportTemplateLoader == nullptr) {
+        m_exportTemplateLoader = new ExportTemplateLoader(m_settings->exportTemplatesDir(), this);
+    }
+    return m_exportTemplateLoader;
 }

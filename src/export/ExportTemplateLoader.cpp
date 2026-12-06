@@ -12,20 +12,14 @@
 #include "globals/VersionInfo.h"
 #include "log/Log.h"
 #include "network/NetworkRequest.h"
-#include "settings/Settings.h"
 
 static constexpr const char* s_themeListUrl =
     "https://raw.githubusercontent.com/mediaelch/mediaelch-meta/master/export_themes.xml";
 
-ExportTemplateLoader::ExportTemplateLoader(QObject* parent) : QObject(parent)
+ExportTemplateLoader::ExportTemplateLoader(mediaelch::DirectoryPath templatesDirectory, QObject* parent) :
+    QObject(parent), m_templatesDirectory{std::move(templatesDirectory)}
 {
     loadLocalTemplates();
-}
-
-ExportTemplateLoader* ExportTemplateLoader::instance(QObject* parent)
-{
-    static auto* s_instance = new ExportTemplateLoader(parent);
-    return s_instance;
 }
 
 void ExportTemplateLoader::getRemoteTemplates()
@@ -75,7 +69,7 @@ void ExportTemplateLoader::onLoadRemoteTemplatesFinished()
 
 void ExportTemplateLoader::loadLocalTemplates()
 {
-    mediaelch::DirectoryPath location = Settings::instance()->exportTemplatesDir();
+    mediaelch::DirectoryPath location = m_templatesDirectory;
     QDir storageDir(location.dir());
     if (!storageDir.exists() && !storageDir.mkpath(location.toString())) {
         qCCritical(generic) << "[ExportTemplateLoader] Could not create storage location";
@@ -114,7 +108,7 @@ void ExportTemplateLoader::loadLocalTemplates()
 
 ExportTemplate* ExportTemplateLoader::parseTemplate(QXmlStreamReader& xml)
 {
-    return mediaelch::exports::parseTemplate(xml, this);
+    return mediaelch::exports::parseTemplate(xml, m_templatesDirectory, this);
 }
 
 
@@ -184,7 +178,7 @@ void ExportTemplateLoader::onDownloadTemplateFinished()
 
 bool ExportTemplateLoader::uninstallTemplate(ExportTemplate* exportTemplate)
 {
-    mediaelch::DirectoryPath location = Settings::instance()->exportTemplatesDir().subDir(exportTemplate->identifier());
+    mediaelch::DirectoryPath location = m_templatesDirectory.subDir(exportTemplate->identifier());
     QDir storageDir(location.dir());
     if (storageDir.exists() && !removeDir(storageDir.absolutePath())) {
         emit sigTemplateUninstalled(exportTemplate, false);
@@ -200,7 +194,7 @@ bool ExportTemplateLoader::uninstallTemplate(ExportTemplate* exportTemplate)
 
 bool ExportTemplateLoader::unpackTemplate(QBuffer& buffer, ExportTemplate* exportTemplate)
 {
-    mediaelch::DirectoryPath location = Settings::instance()->exportTemplatesDir();
+    mediaelch::DirectoryPath location = m_templatesDirectory;
     QDir storageDir(location.dir());
     if (!storageDir.exists() && !storageDir.mkpath(location.toString())) {
         qCWarning(generic) << "[ExportTemplateLoader] Could not create storage location";
@@ -358,10 +352,10 @@ ExportTemplate* ExportTemplateLoader::getTemplateByIdentifier(QString identifier
 namespace mediaelch {
 namespace exports {
 
-ExportTemplate* parseTemplate(QXmlStreamReader& xml, QObject* parent)
+ExportTemplate* parseTemplate(QXmlStreamReader& xml, DirectoryPath templatesDirectory, QObject* parent)
 {
     // TODO: Error reporting
-    auto* exportTemplate = new ExportTemplate(parent);
+    auto* exportTemplate = new ExportTemplate(std::move(templatesDirectory), parent);
     exportTemplate->setRemote(true);
 
     while (xml.readNextStartElement()) {

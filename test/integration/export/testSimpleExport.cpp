@@ -38,7 +38,7 @@ QVector<Movie*> fakeMovies()
 
 TEST_CASE("Simple HTML export", "[export][simple]")
 {
-    ExportTemplate exportTemplate;
+    ExportTemplate exportTemplate{mediaelch::DirectoryPath(exportDir())};
     exportTemplate.setName("Test Template");
     exportTemplate.setAuthors({"MediaElch authors"});
     exportTemplate.setTemplateEngine(ExportEngine::Simple);
