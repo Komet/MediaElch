@@ -345,12 +345,12 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
             // Update the TV show's episodes in the database after new details have been merged.
             mediaelch::TvShowPersistence persistence{*Manager::instance()->database()};
             const mediaelch::DatabaseId showsSettingsId = persistence.showsSettingsId(this);
-            persistence.clearEpisodeList(showsSettingsId);
+            if (!persistence.replaceEpisodeList(showsSettingsId, m_episodes)) {
+                qCWarning(generic) << "[Database] Could not refresh the cached episode list";
+            }
             for (TvShowEpisode* episode : asConst(m_episodes)) {
-                persistence.addEpisodeToShowList(episode, showsSettingsId, episode->tmdbId());
                 episode->setChanged(true);
             }
-            persistence.cleanUpEpisodeList(showsSettingsId);
 
             setChanged(true);
             emit sigLoaded(this, showDetails, job->config().locale);
@@ -362,6 +362,12 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
     };
 
     const auto onShowLoaded = [this, updateType, loadEpisodes](scraper::ShowScrapeJob* job) {
+        if (job->hasError()) {
+            qCWarning(generic) << "[TvShow] Error loading show:" << job->errorString() << job->errorText();
+            emit sigLoaded(this, {}, job->config().locale);
+            job->deleteLater();
+            return;
+        }
         auto details = job->config().details;
         if (details.contains(ShowScraperInfo::Title) && job->tvShow().title().isEmpty()) {
             qCWarning(generic) << "[TvShow] Scraper returned an empty title; retaining existing title for" << dir()
@@ -406,6 +412,7 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
  */
 void TvShow::clearImages()
 {
+    m_imagesToRemove.clear();
     m_images.clear();
     m_seasonImages.clear();
     m_hasImageChanged.clear();
@@ -1260,7 +1267,8 @@ void TvShow::removeImage(ImageType type, SeasonNumber season)
                 m_hasSeasonImageChanged.insert(season, QMap<ImageType, bool>());
             }
             m_hasSeasonImageChanged[season].insert(type, false);
-        } else if (!m_imagesToRemove.contains(type)) {
+        }
+        if (!m_imagesToRemove.contains(type)) {
             m_imagesToRemove.insert(type, QVector<SeasonNumber>{season});
         } else if (m_imagesToRemove.contains(type) && !m_imagesToRemove.value(type).contains(season)) {
             m_imagesToRemove[type].append(season);
@@ -1269,9 +1277,8 @@ void TvShow::removeImage(ImageType type, SeasonNumber season)
         if (!m_images.value(type, QByteArray()).isNull()) {
             m_images.insert(type, QByteArray());
             m_hasImageChanged.insert(type, false);
-        } else {
-            m_imagesToRemove.insert(type, QVector<SeasonNumber>{SeasonNumber::NoSeason});
         }
+        m_imagesToRemove.insert(type, QVector<SeasonNumber>{SeasonNumber::NoSeason});
     }
 
     setChanged(true);
@@ -1307,14 +1314,22 @@ QByteArray TvShow::seasonImage(SeasonNumber season, ImageType imageType)
 
 void TvShow::setImage(ImageType imageType, QByteArray image)
 {
+    m_imagesToRemove.remove(imageType);
     m_images.insert(imageType, image);
     m_hasImageChanged.insert(imageType, true);
-    m_imagesToRemove.remove(imageType);
     setChanged(true);
 }
 
 void TvShow::setSeasonImage(SeasonNumber season, ImageType imageType, QByteArray image)
 {
+    auto removed = m_imagesToRemove.find(imageType);
+    if (removed != m_imagesToRemove.end()) {
+        removed->removeAll(season);
+        if (removed->isEmpty()) {
+            m_imagesToRemove.erase(removed);
+        }
+    }
+
     if (!m_seasonImages.contains(season)) {
         m_seasonImages.insert(season, QMap<ImageType, QByteArray>());
     }
@@ -1324,12 +1339,6 @@ void TvShow::setSeasonImage(SeasonNumber season, ImageType imageType, QByteArray
         m_hasSeasonImageChanged.insert(season, QMap<ImageType, bool>());
     }
     m_hasSeasonImageChanged[season].insert(imageType, true);
-    if (m_imagesToRemove.contains(imageType)) {
-        m_imagesToRemove[imageType].removeAll(season);
-        if (m_imagesToRemove[imageType].isEmpty()) {
-            m_imagesToRemove.remove(imageType);
-        }
-    }
     setChanged(true);
 }
 

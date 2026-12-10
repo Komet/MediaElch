@@ -93,7 +93,6 @@ void TvShowTreeView::drawTvShowRow(QPainter* painter,
     textFont.setBold(true);
 
     drawTvShowIcons(painter, option, index);
-
     QRect branches(option.rect.x() + 5, option.rect.y() + 5, 20, option.rect.height() - 10);
     drawBranches(painter, opt, branches, index);
 
@@ -164,6 +163,10 @@ void TvShowTreeView::drawEpisodeRow(QPainter* painter,
     const QModelIndex& index) const
 {
     drawTvShowIcons(painter, option, index);
+    painter->save();
+    const QRect titleRect(
+        columnViewportPosition(0), option.rect.y(), header()->sectionSize(0), option.rect.height());
+    painter->setClipRect(titleRect, Qt::IntersectClip);
     QColor red(255, 0, 0);
     const bool isSelected = option.state.testFlag(QStyle::State_Selected);
     const bool hasChanged = index.data(TvShowRoles::HasChanged).toBool();
@@ -222,14 +225,18 @@ void TvShowTreeView::drawEpisodeRow(QPainter* painter,
         itemIndent += 20;
     }
 
-    const QRect itemRect(
-        option.rect.x() + itemIndent, option.rect.y(), option.rect.width() - itemIndent, option.rect.height() - 1);
+    const int textLeft = option.rect.x() + itemIndent;
+    const QRect itemRect(textLeft,
+        option.rect.y(),
+        qMax(0, titleRect.right() - textLeft - 3),
+        option.rect.height() - 1);
     const QFontMetrics metrics(textFont);
     const QString itemStr = metrics.elidedText(index.data().toString(), Qt::ElideRight, itemRect.width());
 
     painter->setFont(textFont);
     painter->setPen(textColor);
     style()->drawItemText(painter, itemRect, (Qt::AlignLeft | Qt::AlignVCenter), option.palette, true, itemStr);
+    painter->restore();
 }
 
 void TvShowTreeView::drawRowBackground(QPainter* painter, QStyleOptionViewItem opt, const QModelIndex& index) const

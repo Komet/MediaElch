@@ -34,7 +34,7 @@ public:
 public:
     using ApiCallback = std::function<void(QJsonDocument, ScraperError)>;
 
-    void sendGetRequest(const QUrl& url, ApiCallback callback);
+    virtual void sendGetRequest(const QUrl& url, ApiCallback callback);
 
     void searchForMovie(const QString& query, int year, int page, ApiCallback callback);
     void searchForShow(const QString& query, int year, int page, ApiCallback callback);

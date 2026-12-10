@@ -9,7 +9,6 @@
 #include "export/TableWriter.h"
 #include "file_search/movie/MovieFileSearcher.h"
 #include "globals/Manager.h"
-#include "settings/Settings.h"
 
 #include <iomanip>
 #include <iostream>
@@ -24,10 +23,9 @@ void printMovie(TableWriter& table, Movie& movie)
     table.writeCell(movie.genres().join(", "));
 }
 
-void listMovies()
+void listMovies(const DirectorySettings& directories)
 {
-    Manager::instance()->movieFileSearcher()->setMovieDirectories(
-        Settings::instance()->directorySettings().movieDirectories());
+    Manager::instance()->movieFileSearcher()->setMovieDirectories(directories.movieDirectories());
 
     QEventLoop loop;
     QEventLoop::connect(
@@ -62,10 +60,9 @@ void printConcert(TableWriter& table, Concert& concert)
     table.writeCell(concert.genres().join(", "));
 }
 
-void listConcerts()
+void listConcerts(const DirectorySettings& directories)
 {
-    Manager::instance()->concertFileSearcher()->setConcertDirectories(
-        Settings::instance()->directorySettings().concertDirectories());
+    Manager::instance()->concertFileSearcher()->setConcertDirectories(directories.concertDirectories());
     Manager::instance()->concertFileSearcher()->reload(false);
     ConcertModel* concertModel = Manager::instance()->concertModel();
 
@@ -102,10 +99,9 @@ void printArtist(TableWriter& table, Artist& artist)
     }
 }
 
-void listMusic()
+void listMusic(const DirectorySettings& directories)
 {
-    Manager::instance()->musicFileSearcher()->setMusicDirectories(
-        Settings::instance()->directorySettings().musicDirectories());
+    Manager::instance()->musicFileSearcher()->setMusicDirectories(directories.musicDirectories());
     Manager::instance()->musicFileSearcher()->reload(false);
     MusicModel* musicModel = Manager::instance()->musicModel();
 
@@ -125,10 +121,9 @@ void listMusic()
     }
 }
 
-void listTvShows()
+void listTvShows(const DirectorySettings& directories)
 {
-    Manager::instance()->tvShowFileSearcher()->setTvShowDirectories(
-        Settings::instance()->directorySettings().tvShowDirectories());
+    Manager::instance()->tvShowFileSearcher()->setTvShowDirectories(directories.tvShowDirectories());
     // The global TvShowFilesWidget instance is set in its constructor...
     // TODO: Don't implicitly expect that it is instantiated somewhere.
     TvShowFilesWidget filesWidget;
@@ -160,21 +155,21 @@ void listTvShows()
     }
 }
 
-void listEntries(ListConfig config)
+void listEntries(ListConfig config, const DirectorySettings& directories)
 {
     switch (config.mediaType) {
-    case MediaType::Movie: listMovies(); break;
-    case MediaType::TvShow: listTvShows(); break;
-    case MediaType::Concert: listConcerts(); break;
-    case MediaType::Music: listMusic(); break;
+    case MediaType::Movie: listMovies(directories); break;
+    case MediaType::TvShow: listTvShows(directories); break;
+    case MediaType::Concert: listConcerts(directories); break;
+    case MediaType::Music: listMusic(directories); break;
     case MediaType::All:
-        listMovies();
+        listMovies(directories);
         std::cout << '\n';
-        listTvShows();
+        listTvShows(directories);
         std::cout << '\n';
-        listConcerts();
+        listConcerts(directories);
         std::cout << '\n';
-        listMusic();
+        listMusic(directories);
         break;
     case MediaType::Unknown: break;
     }
@@ -182,7 +177,7 @@ void listEntries(ListConfig config)
     std::cout << '\n';
 }
 
-int list(QApplication& app, QCommandLineParser& parser)
+int list(QApplication& app, QCommandLineParser& parser, const DirectorySettings& directories)
 {
     parser.clearPositionalArguments();
     // re-add this command so that it appears when help is printed
@@ -202,7 +197,7 @@ int list(QApplication& app, QCommandLineParser& parser)
         return 1;
     }
 
-    listEntries(config);
+    listEntries(config, directories);
 
     return 1;
 }

@@ -231,9 +231,9 @@ bool TvShowEpisode::saveData(MediaCenterInterface* mediaCenterInterface)
     }
     if (saved) {
         m_imagesToRemove.clear();
+        clearImages();
         setSyncNeeded(true);
         setChanged(false);
-        clearImages();
     }
     return saved;
 }
@@ -298,6 +298,7 @@ bool TvShowEpisode::isValid() const
 void TvShowEpisode::clearImages()
 {
     m_thumbnailImage = QByteArray();
+    m_thumbnailImageChanged = false;
 }
 
 bool TvShowEpisode::infoLoaded() const
@@ -909,9 +910,8 @@ void TvShowEpisode::removeImage(ImageType type)
         if (!m_thumbnailImage.isNull()) {
             m_thumbnailImage = QByteArray();
             m_thumbnailImageChanged = false;
-        } else if (!m_imagesToRemove.contains(type)) {
-            m_imagesToRemove.insert(type);
         }
+        m_imagesToRemove.insert(type);
     }
     setChanged(true);
 }

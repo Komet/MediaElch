@@ -58,6 +58,17 @@ void Extractor::extract(QString baseName, QStringList files, QString password)
     connect(process, &QProcess::readyReadStandardOutput, this, &Extractor::onReadyRead);
     connect(process, &QProcess::readyReadStandardError, this, &Extractor::onReadyReadError);
     connect(process, elchOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, &Extractor::onFinished);
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
+        }
+
+        m_processes.removeAll(process);
+        process->deleteLater();
+        const QString baseName = process->property("baseName").toString();
+        emit sigError(baseName, process->errorString());
+        emit sigFinished(baseName, false);
+    });
     process->setProperty("baseName", baseName);
     process->setProperty("hasError", false);
     process->setWorkingDirectory(fi.path());

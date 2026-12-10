@@ -2,6 +2,8 @@
 
 #include "data/tv_show/TvShowEpisode.h"
 #include "scrapers/omdb/OmdbApi.h"
+#include "scrapers/tv_show/ShowMerger.h"
+#include "scrapers/tv_show/omdb/OmdbTvEpisodeScrapeJob.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -43,7 +45,7 @@ void OmdbTvSeasonScrapeJob::loadSeason(SeasonNumber season)
 {
     const ImdbId showId(config().showIdentifier.str());
 
-    m_api.loadSeason(showId, season.toInt(), [this, season](QJsonDocument json, ScraperError error) {
+    m_api.loadSeason(showId, season.toInt(), [this, season, showId](QJsonDocument json, ScraperError error) {
         if (!error.hasError()) {
             QJsonArray episodes = json.object().value("Episodes").toArray();
             for (const auto& val : episodes) {
@@ -82,7 +84,35 @@ void OmdbTvSeasonScrapeJob::loadSeason(SeasonNumber season)
                 }
 
                 m_episodes[{season, epNum}] = episode;
+                const QSet<EpisodeScraperInfo> summaryDetails{
+                    EpisodeScraperInfo::Title, EpisodeScraperInfo::FirstAired, EpisodeScraperInfo::Rating};
+                auto extraDetails = details;
+                extraDetails.subtract(summaryDetails);
+                if (!extraDetails.isEmpty()) {
+                    EpisodeIdentifier identifier(showId.toString(), season, epNum, SeasonOrder::Aired);
+                    if (imdbId.isValid()) {
+                        identifier = EpisodeIdentifier(imdbId);
+                    }
+                    auto* job = new OmdbTvEpisodeScrapeJob(
+                        m_api, {identifier, config().locale, details}, this);
+                    ++m_episodeLoadsLeft;
+                    connect(job, &EpisodeScrapeJob::loadFinished, this, [this, episode, season, epNum](EpisodeScrapeJob* loaded) {
+                        if (loaded->hasError()) {
+                            setScraperError(loaded->scraperError());
+                            m_episodes.remove({season, epNum});
+                            episode->deleteLater();
+                        } else {
+                            copyDetailsToEpisode(*episode, loaded->episode(), config().details);
+                        }
+                        loaded->deleteLater();
+                        --m_episodeLoadsLeft;
+                        onSeasonLoaded();
+                    });
+                    job->start();
+                }
             }
+        } else {
+            setScraperError(error);
         }
 
         m_seasonsLeft.remove(season);
@@ -92,7 +122,7 @@ void OmdbTvSeasonScrapeJob::loadSeason(SeasonNumber season)
 
 void OmdbTvSeasonScrapeJob::onSeasonLoaded()
 {
-    if (m_seasonsLeft.isEmpty()) {
+    if (m_seasonsLeft.isEmpty() && m_episodeLoadsLeft == 0) {
         emitFinished();
     }
 }

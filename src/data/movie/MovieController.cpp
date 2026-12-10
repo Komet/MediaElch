@@ -62,21 +62,20 @@ bool MovieController::saveData(MediaCenterInterface* mediaCenterInterface)
     bool saved = mediaCenterInterface->saveMovie(m_movie);
 
     qCDebug(generic) << "[MovieController] Saved movie? =>" << saved;
-    if (!m_infoLoaded) {
-        m_infoLoaded = saved;
+    if (!saved) {
+        return false;
     }
-    if (saved) {
-        m_movie->setChanged(false);
-        m_movie->clearImages();
-        m_movie->images().clearExtraFanartData();
-        m_movie->setSyncNeeded(true);
+    m_infoLoaded = true;
+    m_movie->setChanged(false);
+    m_movie->clearImages();
+    m_movie->images().clearExtraFanartData();
+    m_movie->setSyncNeeded(true);
 
-        const auto subtitles = m_movie->subtitles();
-        for (Subtitle* subtitle : subtitles) {
-            subtitle->setChanged(false);
-        }
+    const auto subtitles = m_movie->subtitles();
+    for (Subtitle* subtitle : subtitles) {
+        subtitle->setChanged(false);
     }
-    return saved;
+    return true;
 }
 
 bool MovieController::loadData(MediaCenterInterface* mediaCenterInterface, bool force, bool reloadFromNfo)
@@ -447,7 +446,7 @@ void MovieController::onDownloadFinished(DownloadManagerElement elem)
             mediaelch::resizeBackdrop(elem.data);
             m_movie->images().addExtraFanart(elem.data);
         } else {
-            ImageCache::instance()->invalidateImages(mediaelch::FilePath(
+            Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
                 Manager::instance()->mediaCenterInterface()->imageFileName(m_movie, elem.imageType)));
             if (elem.imageType == ImageType::MovieBackdrop) {
                 mediaelch::resizeBackdrop(elem.data);

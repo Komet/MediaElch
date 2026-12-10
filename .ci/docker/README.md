@@ -41,6 +41,13 @@ docker push mediaelch/mediaelch-ci-win:qt6
 MXE tracks the latest upstream revision. Use `--no-cache` to refresh its checkout;
 `--pull` alone only refreshes the Debian base image.
 
+Build and package a Windows Qt5 test release from the repository root:
+
+```sh
+./.ci/win/build_windows_release_qt5_in_docker.sh
+./.ci/win/package_windows_qt5_in_docker.sh
+```
+
 The image is updated automatically by two
 [Jenkins](../jenkins/BuildDockerMxeImageQt5.groovy)
 [jobs](../jenkins/BuildDockerMxeImageQt6.groovy).

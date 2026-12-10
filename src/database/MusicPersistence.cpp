@@ -6,12 +6,14 @@
 #include "globals/Manager.h"
 #include "log/Log.h"
 
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
 
 namespace mediaelch {
 
-MusicPersistence::MusicPersistence(Database& db) : m_db(db)
+MusicPersistence::MusicPersistence(Database& db, QObject* loadedObjectParent) :
+    m_db(db), m_loadedObjectParent(loadedObjectParent)
 {
 }
 
@@ -69,7 +71,8 @@ QVector<Artist*> MusicPersistence::artistsInDirectory(DirectoryPath path)
     query.exec();
     while (query.next()) {
         mediaelch::DirectoryPath dir(QString::fromUtf8(query.value(query.record().indexOf("dir")).toByteArray()));
-        auto* artist = new Artist(dir, Manager::instance()->musicFileSearcher());
+        auto* artist = new Artist(
+            dir, m_loadedObjectParent != nullptr ? m_loadedObjectParent : Manager::instance()->musicFileSearcher());
         artist->setDatabaseId(query.value(query.record().indexOf("idArtist")).toInt());
         artist->setNfoContent(QString::fromUtf8(query.value(query.record().indexOf("content")).toByteArray()));
         artists.append(artist);
@@ -122,16 +125,25 @@ QVector<Album*> MusicPersistence::albums(Artist* artist)
     QSqlQuery query(db());
     query.prepare("SELECT idAlbum, content, dir FROM albums WHERE idArtist=:idArtist");
     query.bindValue(":idArtist", artist->databaseId().toInt());
-    query.exec();
+    if (!query.exec()) {
+        qCWarning(generic) << "[Database] Could not load albums:" << query.lastError().text();
+        return {};
+    }
     while (query.next()) {
         mediaelch::DirectoryPath dir(QString::fromUtf8(query.value(query.record().indexOf("dir")).toByteArray()));
-        auto* album = new Album(dir, Manager::instance()->musicFileSearcher());
+        auto* album = new Album(
+            dir, m_loadedObjectParent != nullptr ? m_loadedObjectParent : Manager::instance()->musicFileSearcher());
         album->setDatabaseId(query.value(query.record().indexOf("idAlbum")).toInt());
         album->setNfoContent(QString::fromUtf8(query.value(query.record().indexOf("content")).toByteArray()));
         album->setArtistObj(artist);
-        artist->addAlbum(album);
         albums.append(album);
     }
+    if (query.lastError().isValid()) {
+        qDeleteAll(albums);
+        qCWarning(generic) << "[Database] Could not fetch albums:" << query.lastError().text();
+        return {};
+    }
+    artist->setAlbums(albums);
     return albums;
 }
 

@@ -342,7 +342,8 @@ void CsvTvEpisodeExport::exportEpisodes(const QVector<TvShow*>& shows, std::func
                 {s(Field::EpisodeFirstAired), episode->firstAired().toString(Qt::ISODate)},
                 {s(Field::EpisodeTitle), episode->title()},
                 {s(Field::EpisodeOverview), episode->overview()},
-                {s(Field::EpisodeTitle), episode->title()},
+                {s(Field::EpisodeWriters), episode->writers().join(", ")},
+                {s(Field::EpisodeDirectors), episode->directors().join(", ")},
                 {s(Field::EpisodeUserRating), QString::number(episode->userRating())},
                 {s(Field::EpisodeActors), actorsToString(episode->actors())},
                 {s(Field::EpisodeDirectory), dirFromFileList(episode->files())},
@@ -404,7 +405,7 @@ QString CsvTvEpisodeExport::fieldToString(CsvTvEpisodeExport::Field field)
     case Field::EpisodeTmdbId: return "episode_tmdb_id";
     case Field::EpisodeTvDbId: return "episode_tvdb_id";
     case Field::EpisodeTvMazeId: return "episode_tvmaze_id";
-    case Field::EpisodeFirstAired: return "episode_actors";
+    case Field::EpisodeFirstAired: return "episode_first_aired";
     case Field::EpisodeTitle: return "episode_title";
     case Field::EpisodeOverview: return "episode_overview";
     case Field::EpisodeUserRating: return "episode_user_rating";

@@ -58,6 +58,8 @@ public:
     explicit ScraperManager(Settings& settings, QObject* parent = nullptr);
     ~ScraperManager() override;
 
+    /// Takes ownership of the scraper and its configuration, and initializes the configuration.
+    void addMovieScraper(std::unique_ptr<scraper::MovieScraper> scraper, std::unique_ptr<ScraperConfiguration> config);
     ELCH_NODISCARD mediaelch::scraper::MovieScraper* movieScraper(const QString& identifier);
     ELCH_NODISCARD mediaelch::ScraperConfiguration* movieScraperConfig(const QString& identifier);
     ELCH_NODISCARD QVector<mediaelch::scraper::MovieScraper*> movieScrapers();

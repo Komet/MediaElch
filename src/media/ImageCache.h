@@ -10,8 +10,7 @@ class ImageCache : public QObject
 {
     Q_OBJECT
 public:
-    explicit ImageCache(QObject* parent = nullptr);
-    static ImageCache* instance();
+    explicit ImageCache(mediaelch::DirectoryPath cacheDirectory, QObject* parent = nullptr);
 
     void invalidateImages(const mediaelch::FilePath& path);
     void clearCache();

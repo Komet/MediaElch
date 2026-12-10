@@ -12,6 +12,7 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 
 /// Ensure that we can access all data/conditions that are provided as placeholders.
@@ -128,4 +129,73 @@ TEST_CASE("Renamer does not overwrite a temporary destination", "[renamer][files
 
     REQUIRE(existingTemp.open(QIODevice::ReadOnly));
     CHECK(existingTemp.readAll() == "keep");
+}
+
+TEST_CASE("Renamer preserves a source when the destination already exists", "[renamer][files]")
+{
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+
+    const QString sourcePath = tmp.filePath("source.mkv");
+    const QString destinationPath = tmp.filePath("destination.mkv");
+    QFile source(sourcePath);
+    REQUIRE(source.open(QIODevice::WriteOnly));
+    REQUIRE(source.write(QByteArray("source")) == 6);
+    source.close();
+
+    QFile destination(destinationPath);
+    REQUIRE(destination.open(QIODevice::WriteOnly));
+    REQUIRE(destination.write(QByteArray("keep")) == 4);
+    destination.close();
+
+    CHECK_FALSE(Renamer::rename(sourcePath, destinationPath));
+    CHECK(QFile::exists(sourcePath));
+    REQUIRE(destination.open(QIODevice::ReadOnly));
+    CHECK(destination.readAll() == "keep");
+}
+
+#ifdef Q_OS_UNIX
+TEST_CASE("Renamer does not treat a symlink as its target when checking collisions", "[renamer][files]")
+{
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+
+    const QString targetPath = tmp.filePath("target.mkv");
+    const QString symlinkPath = tmp.filePath("source.mkv");
+    QFile target(targetPath);
+    REQUIRE(target.open(QIODevice::WriteOnly));
+    REQUIRE(target.write(QByteArray("target")) == 6);
+    target.close();
+    REQUIRE(QFile::link(targetPath, symlinkPath));
+
+    CHECK_FALSE(Renamer::rename(symlinkPath, targetPath));
+    CHECK(QFileInfo(symlinkPath).isSymLink());
+    CHECK(QFile::exists(targetPath));
+    CHECK_FALSE(QFile::exists(symlinkPath + ".tmp"));
+
+    REQUIRE(target.open(QIODevice::ReadOnly));
+    CHECK(target.readAll() == "target");
+}
+#endif
+
+TEST_CASE("Renamer does not replace an existing directory", "[renamer][directories]")
+{
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+
+    const QString sourcePath = tmp.filePath("source");
+    const QString destinationPath = tmp.filePath("destination");
+    REQUIRE(QDir().mkdir(sourcePath));
+    REQUIRE(QDir().mkdir(destinationPath));
+
+    QFile marker(tmp.filePath("destination/keep.txt"));
+    REQUIRE(marker.open(QIODevice::WriteOnly));
+    REQUIRE(marker.write(QByteArray("keep")) == 4);
+    marker.close();
+
+    QDir sourceDir(sourcePath);
+    CHECK_FALSE(Renamer::rename(sourceDir, destinationPath));
+    CHECK(QDir(sourcePath).exists());
+    REQUIRE(marker.open(QIODevice::ReadOnly));
+    CHECK(marker.readAll() == "keep");
 }

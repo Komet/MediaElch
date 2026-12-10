@@ -19,6 +19,14 @@
 #else
 #include <cerrno>
 #include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
+#ifdef Q_OS_LINUX
+#include <sys/syscall.h>
+#endif
+#ifdef Q_OS_MACOS
+#include <stdio.h>
+#endif
 #endif
 
 namespace {
@@ -29,6 +37,20 @@ enum class NativeRenameResult
     CrossDevice,
     Failure
 };
+
+#ifndef Q_OS_WIN
+NativeRenameResult renameWithHardLink(const QString& source, const QByteArray& sourcePath, const QByteArray& destinationPath)
+{
+    const QFileInfo sourceInfo(source);
+    if (sourceInfo.isDir() && !sourceInfo.isSymLink()) {
+        return NativeRenameResult::Failure;
+    }
+    if (::link(sourcePath.constData(), destinationPath.constData()) == 0) {
+        return ::unlink(sourcePath.constData()) == 0 ? NativeRenameResult::Success : NativeRenameResult::Failure;
+    }
+    return errno == EXDEV ? NativeRenameResult::CrossDevice : NativeRenameResult::Failure;
+}
+#endif
 
 NativeRenameResult renameWithoutCopy(const QString& source, const QString& destination)
 {
@@ -42,10 +64,37 @@ NativeRenameResult renameWithoutCopy(const QString& source, const QString& desti
 #else
     const QByteArray sourcePath = QFile::encodeName(source);
     const QByteArray destinationPath = QFile::encodeName(destination);
-    if (std::rename(sourcePath.constData(), destinationPath.constData()) == 0) {
+    int result = -1;
+#ifdef Q_OS_LINUX
+#ifndef RENAME_NOREPLACE
+#define RENAME_NOREPLACE (1 << 0)
+#endif
+#ifdef SYS_renameat2
+    result = static_cast<int>(
+        ::syscall(SYS_renameat2, AT_FDCWD, sourcePath.constData(), AT_FDCWD, destinationPath.constData(), RENAME_NOREPLACE));
+#else
+    return renameWithHardLink(source, sourcePath, destinationPath);
+#endif
+#elif defined(Q_OS_MACOS)
+    result = renamex_np(sourcePath.constData(), destinationPath.constData(), RENAME_EXCL);
+#else
+    // POSIX rename() may replace a destination created after an existence check.
+    return renameWithHardLink(source, sourcePath, destinationPath);
+#endif
+    if (result == 0) {
         return NativeRenameResult::Success;
     }
-    return errno == EXDEV ? NativeRenameResult::CrossDevice : NativeRenameResult::Failure;
+    if (errno == EXDEV) {
+        return NativeRenameResult::CrossDevice;
+    }
+#ifdef Q_OS_LINUX
+    if (errno == ENOSYS || errno == EINVAL || errno == EOPNOTSUPP) {
+        // Older kernels/filesystems may not implement RENAME_NOREPLACE.
+        // The link/unlink fallback cannot handle directories, so fail those safely.
+        return renameWithHardLink(source, sourcePath, destinationPath);
+    }
+#endif
+    return NativeRenameResult::Failure;
 #endif
 }
 
@@ -63,6 +112,11 @@ bool renameFile(const QString& source, const QString& destination)
         return QFile(source).rename(destination);
     }
     return false;
+}
+
+bool renameDirectory(const QString& source, const QString& destination)
+{
+    return renameWithoutCopy(source, destination) == NativeRenameResult::Success;
 }
 
 } // namespace
@@ -117,17 +171,22 @@ bool Renamer::rename(const QString& file, const QString& newName)
     const QFileInfo sourceInfo(file);
     const QFileInfo newFileInfo(newName);
     const bool sameFilePath = sourceInfo.absoluteFilePath() == newFileInfo.absoluteFilePath()
-                              || (!newFileInfo.isSymLink()
+                              || (!sourceInfo.isSymLink() && !newFileInfo.isSymLink()
                                   && sourceInfo.canonicalFilePath() == newFileInfo.canonicalFilePath());
     if (newFileInfo.exists() && !sameFilePath) {
         return false;
     }
 
     if (newFileInfo.exists()) {
-        if (!renameFile(file, newName + ".tmp")) {
+        const QString temporaryName = newName + ".tmp";
+        if (!renameFile(file, temporaryName)) {
             return false;
         }
-        return renameFile(newName + ".tmp", newName);
+        if (renameFile(temporaryName, newName)) {
+            return true;
+        }
+        renameFile(temporaryName, file);
+        return false;
     }
     return renameFile(file, newName);
 }
@@ -135,12 +194,15 @@ bool Renamer::rename(const QString& file, const QString& newName)
 bool Renamer::rename(QDir& dir, QString newName)
 {
     if (QString::compare(dir.path(), newName, Qt::CaseInsensitive) == 0) {
-        QDir tmpDir;
-        if (!tmpDir.rename(dir.path(), dir.path() + "tmp")) {
+        const QString temporaryName = dir.path() + "tmp";
+        if (!renameDirectory(dir.path(), temporaryName)) {
             return false;
         }
-        return tmpDir.rename(dir.path() + "tmp", newName);
+        if (renameDirectory(temporaryName, newName)) {
+            return true;
+        }
+        renameDirectory(temporaryName, dir.path());
+        return false;
     }
-    QDir tmpDir;
-    return tmpDir.rename(dir.path(), newName);
+    return renameDirectory(dir.path(), newName);
 }

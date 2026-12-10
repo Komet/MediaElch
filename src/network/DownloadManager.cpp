@@ -25,7 +25,7 @@ mediaelch::network::NetworkManager* DownloadManager::network()
 
 bool DownloadManager::isLocalFile(const QUrl& url)
 {
-    return url.toString().startsWith("//");
+    return url.isLocalFile() || url.toString().startsWith("//");
 }
 
 void DownloadManager::logCurrentDownloads() const
@@ -40,13 +40,17 @@ void DownloadManager::setDownloads(QVector<DownloadManagerElement> elements)
         abortDownloads();
     }
 
-    for (const DownloadManagerElement& elem : elements) {
-        addDownload(elem);
+    if (elements.isEmpty()) {
+        QTimer::singleShot(0, this, &DownloadManager::allDownloadsFinished);
+        return;
     }
 
-    if (m_queue.isEmpty()) {
-        logCurrentDownloads();
-        QTimer::singleShot(0, this, &DownloadManager::allDownloadsFinished);
+    // Queue the complete batch before starting: local files finish synchronously.
+    for (const DownloadManagerElement& elem : elements) {
+        m_queue.enqueue(elem);
+    }
+    while (!m_queue.isEmpty() && m_currentReplies.size() < numberOfParallelDownloads) {
+        startNextDownload();
     }
 }
 
@@ -84,7 +88,7 @@ void DownloadManager::addDownload(DownloadManagerElement elem)
 
     m_queue.enqueue(elem);
 
-    const bool shouldStartDownloading = m_currentReplies.size() <= numberOfParallelDownloads;
+    const bool shouldStartDownloading = m_currentReplies.size() < numberOfParallelDownloads;
     if (shouldStartDownloading) {
         startNextDownload();
     }
@@ -152,18 +156,22 @@ void DownloadManager::abortDownloads()
 
 void DownloadManager::startNextDownload()
 {
-    if (m_queue.isEmpty()) {
-        if (m_currentReplies.isEmpty()) {
-            qCInfo(generic) << "[DownloadManager] All downloads finished";
-            emit allDownloadsFinished();
-        } else {
-            logCurrentDownloads();
+    while (!m_queue.isEmpty()) {
+        if (startDownload(m_queue.dequeue())) {
+            return;
         }
-        return;
     }
 
-    DownloadManagerElement download = m_queue.dequeue();
+    if (m_currentReplies.isEmpty()) {
+        qCInfo(generic) << "[DownloadManager] All downloads finished";
+        emit allDownloadsFinished();
+    } else {
+        logCurrentDownloads();
+    }
+}
 
+bool DownloadManager::startDownload(DownloadManagerElement download)
+{
     if (download.imageType == ImageType::Actor || download.imageType == ImageType::TvShowEpisodeThumb) {
         if (download.movie != nullptr) {
             emit movieDownloadsLeft(numberOfDownloadsLeft<Movie>(download.movie), download);
@@ -178,26 +186,14 @@ void DownloadManager::startNextDownload()
     logCurrentDownloads();
 
     if (DownloadManager::isLocalFile(download.url)) {
-        QFile file(download.url.toString());
-        QByteArray data;
+        QFile file(download.url.isLocalFile() ? download.url.toLocalFile() : download.url.toString());
+        download.data.clear();
         if (file.open(QIODevice::ReadOnly)) {
-            data = file.readAll();
+            download.data = file.readAll();
             file.close();
         }
-
-        download.data = data;
-
-        if (download.actor != nullptr && download.imageType == ImageType::Actor && (download.movie == nullptr)) {
-            download.actor->image = std::move(data);
-
-        } else if (download.imageType == ImageType::TvShowEpisodeThumb && !download.directDownload) {
-            download.episode->setThumbnailImage(data);
-
-        } else { // TODO: Why the "else"?
-            emit sigDownloadFinished(download);
-        }
-        startNextDownload();
-        // TODO: Also emit allXXXFinished() signal
+        finishDownload(download);
+        return false;
 
     } else {
         QNetworkReply* reply = network()->getWithWatcher(mediaelch::network::requestWithDefaults(download.url));
@@ -206,6 +202,7 @@ void DownloadManager::startNextDownload()
 
         connect(reply, &QNetworkReply::finished, this, &DownloadManager::downloadFinished);
         connect(reply, &QNetworkReply::downloadProgress, this, &DownloadManager::downloadProgress);
+        return true;
     }
 }
 
@@ -242,7 +239,7 @@ void DownloadManager::restartDownloadAfterTimeout(QNetworkReply* reply)
 
     // Should always be true because we're replacing the previous request
     // but just to be sure, we still check this.
-    if (m_currentReplies.size() <= numberOfParallelDownloads) {
+    if (m_currentReplies.size() < numberOfParallelDownloads) {
         startNextDownload();
     }
 }
@@ -273,41 +270,42 @@ void DownloadManager::downloadFinished()
     }
 
 
-    DownloadManagerElement downloadElelement = reply->property(PROP_DOWNLOAD_ELEMENT).value<DownloadManagerElement>();
+    auto download = reply->property(PROP_DOWNLOAD_ELEMENT).value<DownloadManagerElement>();
     reply->deleteLater();
-
-    downloadElelement.data = data;
-
-    if (downloadElelement.actor != nullptr && downloadElelement.imageType == ImageType::Actor
-        && downloadElelement.movie == nullptr) {
-        downloadElelement.actor->image = std::move(data);
-
-    } else if (downloadElelement.imageType == ImageType::TvShowEpisodeThumb && !downloadElelement.directDownload) {
-        downloadElelement.episode->setThumbnailImage(data);
-
-    } else { // TODO: Why the "else"?
-        emit sigDownloadFinished(downloadElelement);
-    }
-
-    emit sigElemDownloaded(downloadElelement);
-
-    if (downloadElelement.movie != nullptr && !hasDownloadsLeft<Movie>(downloadElelement.movie)) {
-        emit allMovieDownloadsFinished(downloadElelement.movie);
-    }
-    if (downloadElelement.show != nullptr && !hasDownloadsLeft<TvShow>(downloadElelement.show)) {
-        emit allTvShowDownloadsFinished(downloadElelement.show);
-    }
-    if (downloadElelement.concert != nullptr && !hasDownloadsLeft<Concert>(downloadElelement.concert)) {
-        emit allConcertDownloadsFinished(downloadElelement.concert);
-    }
-    if (downloadElelement.artist != nullptr && !hasDownloadsLeft<Artist>(downloadElelement.artist)) {
-        emit allArtistDownloadsFinished(downloadElelement.artist);
-    }
-    if (downloadElelement.album != nullptr && !hasDownloadsLeft<Album>(downloadElelement.album)) {
-        emit allAlbumDownloadsFinished(downloadElelement.album);
-    }
-
+    download.data = data;
+    finishDownload(download);
     startNextDownload();
+}
+
+void DownloadManager::finishDownload(DownloadManagerElement download)
+{
+    if (download.actor != nullptr && download.imageType == ImageType::Actor && download.movie == nullptr) {
+        download.actor->image = download.data;
+
+    } else if (download.imageType == ImageType::TvShowEpisodeThumb && !download.directDownload) {
+        download.episode->setThumbnailImage(download.data);
+
+    } else {
+        emit sigDownloadFinished(download);
+    }
+
+    emit sigElemDownloaded(download);
+
+    if (download.movie != nullptr && !hasDownloadsLeft<Movie>(download.movie)) {
+        emit allMovieDownloadsFinished(download.movie);
+    }
+    if (download.show != nullptr && !hasDownloadsLeft<TvShow>(download.show)) {
+        emit allTvShowDownloadsFinished(download.show);
+    }
+    if (download.concert != nullptr && !hasDownloadsLeft<Concert>(download.concert)) {
+        emit allConcertDownloadsFinished(download.concert);
+    }
+    if (download.artist != nullptr && !hasDownloadsLeft<Artist>(download.artist)) {
+        emit allArtistDownloadsFinished(download.artist);
+    }
+    if (download.album != nullptr && !hasDownloadsLeft<Album>(download.album)) {
+        emit allAlbumDownloadsFinished(download.album);
+    }
 }
 
 bool DownloadManager::isDownloading() const

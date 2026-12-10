@@ -456,7 +456,7 @@ void ImportDialog::onEpisodeDownloadFinished(DownloadManagerElement elem)
     }
     const QString filePath =
         Manager::instance()->mediaCenterInterface()->imageFileName(elem.episode, ImageType::TvShowEpisodeThumb);
-    ImageCache::instance()->invalidateImages(mediaelch::FilePath(filePath));
+    Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(filePath));
     elem.episode->setThumbnailImage(elem.data);
     ui->loading->setVisible(false);
     ui->badgeSuccess->setText(tr("Episode information was loaded"));

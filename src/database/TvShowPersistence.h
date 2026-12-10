@@ -16,7 +16,8 @@ namespace mediaelch {
 class TvShowPersistence
 {
 public:
-    explicit TvShowPersistence(Database& db);
+    /// Optional parent for loaded objects; must outlive this persistence instance.
+    explicit TvShowPersistence(Database& db, QObject* loadedObjectParent = nullptr);
     virtual ~TvShowPersistence() = default;
     QSqlDatabase db();
 
@@ -35,13 +36,16 @@ public:
     virtual void setShowMissingEpisodes(TvShow* show, bool showMissing);
     virtual void setHideSpecialsInMissingEpisodes(TvShow* show, bool hideSpecials);
     virtual mediaelch::DatabaseId showsSettingsId(TvShow* show);
-    virtual void clearEpisodeList(mediaelch::DatabaseId showsSettingsId);
-    virtual void cleanUpEpisodeList(mediaelch::DatabaseId showsSettingsId);
-    virtual void addEpisodeToShowList(TvShowEpisode* episode, mediaelch::DatabaseId showsSettingsId, TmdbId tmdbId);
+    virtual bool clearEpisodeList(mediaelch::DatabaseId showsSettingsId);
+    virtual bool cleanUpEpisodeList(mediaelch::DatabaseId showsSettingsId);
+    virtual bool addEpisodeToShowList(TvShowEpisode* episode, mediaelch::DatabaseId showsSettingsId, TmdbId tmdbId);
+    ELCH_NODISCARD virtual bool replaceEpisodeList(mediaelch::DatabaseId settingsId,
+        const QVector<TvShowEpisode*>& episodes);
     virtual QVector<TvShowEpisode*> showsEpisodes(TvShow* show);
 
 private:
     Database& m_db;
+    QObject* m_loadedObjectParent = nullptr;
 };
 
 } // namespace mediaelch

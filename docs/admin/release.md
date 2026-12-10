@@ -108,8 +108,11 @@ We build the Windows release using Docker and MXE.  This requires a Git tag to b
 
 Run:
 ```sh
-./.ci/win/build_windows_release_in_docker.sh
-./.ci/win/package_windows_in_docker.sh
+./.ci/win/build_windows_release_qt5_in_docker.sh
+./.ci/win/package_windows_qt5_in_docker.sh
+# For Windows 10 or later:
+./.ci/win/build_windows_release_qt6_in_docker.sh
+./.ci/win/package_windows_qt6_in_docker.sh
 ```
 
 Rename the ZIP, upload it on GitHub [Releases](https://github.com/Komet/MediaElch/releases).

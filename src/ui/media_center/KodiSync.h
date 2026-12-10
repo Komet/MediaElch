@@ -12,6 +12,8 @@
 #include <QTimer>
 #include <QUrl>
 
+class QJsonObject;
+
 namespace Ui {
 class KodiSync;
 }
@@ -72,6 +74,12 @@ private slots:
     void onAuthRequired(QNetworkReply* reply, QAuthenticator* authenticator);
 
 private:
+    QNetworkReply* sendRequest(const QJsonObject& object);
+    bool readReply(QNetworkReply* reply, QJsonObject& object);
+    bool readLibraryReply(QNetworkReply* reply, const QString& key, const QString& idKey, QMap<int, XbmcData>& items);
+    void failSync(const QString& message);
+    void scheduleReload();
+    void clearSyncNeeded();
     int findId(const QStringList& files, const QMap<int, XbmcData>& items);
     bool compareFiles(const QStringList& files, const QStringList& xbmcFiles, const int& level);
     QStringList splitFile(const QString& file);
@@ -110,6 +118,7 @@ private:
     SyncType m_syncType{SyncType::Clean};
     int m_reloadTimeOut{1500};
     int m_requestId{0};
+    int m_syncCounter{0};
     bool m_allReady{false};
     bool m_aborted{false};
     bool m_cancelRenameArtwork{false};

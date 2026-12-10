@@ -24,6 +24,14 @@ export MXE_DIR="/build/mxe"
 export MXE_TARGET="x86_64-w64-mingw32.shared"
 export MXE_LIB=${MXE_DIR}/usr/${MXE_TARGET}
 
+if [[ "${QT_MAJOR_VERSION}" = "5" ]]; then
+	for dll in opengl32.dll libgallium_wgl.dll; do
+		if [[ ! -s "${MXE_LIB}/bin/${dll}" ]]; then
+			print_fatal "Missing MXE Mesa DLL ${dll}; rebuild the Qt5 Windows Docker image"
+		fi
+	done
+fi
+
 #######################################################
 # Getting Details
 
@@ -46,10 +54,6 @@ if [[ ! -f ${WIN_FFMPEG_FOLDER_NAME}/bin/ffmpeg.exe ]]; then
 	validate_sha512 "${WIN_FFMPEG_ARCHIVE_NAME:?}" "${WIN_FFMPEG_SHA512:?}"
 
 	unzip -o "${WIN_FFMPEG_ARCHIVE_NAME:?}" "${WIN_FFMPEG_FOLDER_NAME:?}/bin/ffmpeg.exe"
-fi
-
-if [[ ! -f opengl32sw.dll ]]; then
-	wget --no-verbose --output-document opengl32sw.dll https://github.com/mediaelch/mediaelch-dep/blob/main/opengl32sw.dll?raw=true
 fi
 
 #######################################################
@@ -84,8 +88,11 @@ if [[ "${QT_MAJOR_VERSION}" = "5" ]]; then
 
 	cp -R "${MXE_LIB}/qt${QT_MAJOR_VERSION}/plugins/mediaservice/" pkg-zip/MediaElch/
 
-	print_info "Copying opengl32sw.dll"
-	cp "${PROJECT_DIR}/third_party/packaging_win/opengl32sw.dll" pkg-zip/MediaElch/
+	# Qt's dynamic OpenGL loader uses this name for its software fallback.
+	# MXE's Mesa build uses softpipe and needs the matching Gallium DLL.
+	print_info "Copying MXE Mesa software OpenGL renderer"
+	cp "${MXE_LIB}/bin/opengl32.dll" pkg-zip/MediaElch/opengl32sw.dll
+	cp "${MXE_LIB}/bin/libgallium_wgl.dll" pkg-zip/MediaElch/
 
 elif [[ "${QT_MAJOR_VERSION}" = "6" ]]; then
 	mkdir -p pkg-zip/MediaElch/styles

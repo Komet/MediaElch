@@ -232,7 +232,7 @@ void ConcertController::onDownloadFinished(DownloadManagerElement elem)
             m_concert->addExtraFanart(elem.data);
         } else {
             QString filePath = Manager::instance()->mediaCenterInterface()->imageFileName(m_concert, elem.imageType);
-            ImageCache::instance()->invalidateImages(mediaelch::FilePath(filePath));
+            Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(filePath));
             if (elem.imageType == ImageType::ConcertBackdrop) {
                 mediaelch::resizeBackdrop(elem.data);
             }

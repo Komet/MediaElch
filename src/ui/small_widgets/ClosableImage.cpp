@@ -1,5 +1,6 @@
 #include "ui/small_widgets/ClosableImage.h"
 
+#include "globals/Manager.h"
 #include "settings/Settings.h"
 #include "ui/image/ImagePreviewDialog.h"
 #include "ui/main/MainWindow.h"
@@ -137,8 +138,7 @@ void ClosableImage::paintEvent(QPaintEvent* event)
         origHeight = img.height();
         img = img.scaledToWidth(w, Qt::SmoothTransformation);
     } else if (m_imageFromPath != nullptr && !m_imageFromPath->isNull()) {
-        img = m_imageFromPath->image(); // ImageCache::instance()->image(mediaelch::FilePath(m_imagePath), w, 0,
-                                        // origWidth, origHeight);
+        img = m_imageFromPath->image();
         origWidth = m_imageFromPath->originalSize().width();
         origHeight = m_imageFromPath->originalSize().height();
         img = img.scaledToWidth(w, Qt::SmoothTransformation);
@@ -204,7 +204,7 @@ void ClosableImage::setImageFromPath(const mediaelch::FilePath& image)
     clear();
     setLoading(true);
     const int w = imageWith();
-    m_imageFromPath = ImageCache::instance()->loadImageAsync(image, QSize{w, 0});
+    m_imageFromPath = Manager::instance()->imageCache()->loadImageAsync(image, QSize{w, 0});
     connect(m_imageFromPath.get(),
         &mediaelch::AsyncImage::sigLoaded,
         this,
@@ -214,9 +214,10 @@ void ClosableImage::setImageFromPath(const mediaelch::FilePath& image)
 
 void ClosableImage::onAsyncImageLoaded()
 {
-    // TODO: Handle the case that m_imageFromPath was changed before the signal was emitted.
-    //       Can that happen? Should only happen for queued events, as otherwise the object was deleted.
-    MediaElch_Expects(m_imageFromPath != nullptr);
+    // Ignore stale callbacks after clearing or replacing the requested image.
+    if (m_imageFromPath == nullptr || sender() != m_imageFromPath.get()) {
+        return;
+    }
     setLoading(false);
     QSize size = m_imageFromPath->image().size();
     updateSize(size.width(), size.height());

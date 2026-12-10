@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <array>
@@ -179,7 +180,11 @@ bool KodiXml::saveMovie(Movie* movie)
         }
     }
 
-    // TODO: Multithreaded?
+    // Cache the files that actually exist after saving/removing artwork.
+    for (const auto type : Movie::imageTypes()) {
+        movie->images().setHasImage(type, !imageFileName(movie, type).isEmpty());
+    }
+    movie->images().setHasExtraFanarts(!extraFanartNames(movie).isEmpty());
     m_persistence.movies.update(movie);
 
     return true;
@@ -930,6 +935,7 @@ bool KodiXml::saveTvShow(TvShow* show)
     show->setNfoContent(xmlContent);
     m_persistence.tvShows.update(show);
 
+    bool success = true;
     for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowNfo)) {
         QString saveFilePath = show->dir().filePath(dataFile.saveFileName(""));
         QDir saveFileDir = QFileInfo(saveFilePath).dir();
@@ -939,44 +945,55 @@ bool KodiXml::saveTvShow(TvShow* show)
         QFile file(saveFilePath);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             qCWarning(generic) << "[KodiXml] NFO file could not be opened for writing" << file.fileName();
-            return false;
+            success = false;
+            continue;
         }
         file.write(xmlContent);
         file.close();
     }
 
-    for (const auto imageType : TvShow::imageTypes()) {
+    for (const ImageType imageType : TvShow::imageTypes()) {
         DataFileType dataFileType = DataFile::dataFileTypeForImageType(imageType);
         if (show->imageHasChanged(imageType) && !show->image(imageType).isNull()) {
-            auto dataFiles = m_settings.dataFiles(dataFileType);
+            QVector<DataFile> dataFiles = m_settings.dataFiles(dataFileType);
             for (DataFile& dataFile : dataFiles) {
                 QString saveFileName = dataFile.saveFileName("");
-                saveFile(show->dir().filePath(saveFileName), show->image(imageType));
+                if (!saveFile(show->dir().filePath(saveFileName), show->image(imageType))) {
+                    success = false;
+                }
             }
         }
         if (show->imagesToRemove().contains(imageType)) {
-            auto dataFiles = m_settings.dataFiles(dataFileType);
+            QVector<DataFile> dataFiles = m_settings.dataFiles(dataFileType);
             for (DataFile& dataFile : dataFiles) {
                 QString saveFileName = dataFile.saveFileName("");
-                QFile(show->dir().filePath(saveFileName)).remove();
+                QFile file(show->dir().filePath(saveFileName));
+                if (file.exists() && !file.remove()) {
+                    success = false;
+                }
             }
         }
     }
 
-    for (const auto imageType : TvShow::seasonImageTypes()) {
+    for (const ImageType imageType : TvShow::seasonImageTypes()) {
         DataFileType dataFileType = DataFile::dataFileTypeForImageType(imageType);
         for (const SeasonNumber& season : show->seasons()) {
             if (show->seasonImageHasChanged(season, imageType) && !show->seasonImage(season, imageType).isNull()) {
                 for (DataFile dataFile : m_settings.dataFiles(dataFileType)) {
                     QString saveFileName = dataFile.saveFileName("", season);
-                    saveFile(show->dir().filePath(saveFileName), show->seasonImage(season, imageType));
+                    if (!saveFile(show->dir().filePath(saveFileName), show->seasonImage(season, imageType))) {
+                        success = false;
+                    }
                 }
             }
             if (show->imagesToRemove().contains(imageType)
                 && show->imagesToRemove().value(imageType).contains(season)) {
                 for (DataFile dataFile : m_settings.dataFiles(dataFileType)) {
                     QString saveFileName = dataFile.saveFileName("", season);
-                    QFile(show->dir().filePath(saveFileName)).remove();
+                    QFile file(show->dir().filePath(saveFileName));
+                    if (file.exists() && !file.remove()) {
+                        success = false;
+                    }
                 }
             }
         }
@@ -1009,7 +1026,7 @@ bool KodiXml::saveTvShow(TvShow* show)
         }
     }
 
-    return true;
+    return success;
 }
 
 /**
@@ -1036,13 +1053,6 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
     }
 
     const QByteArray xmlContent = getEpisodeXml(episodes);
-    for (TvShowEpisode* subEpisode : episodes) {
-        subEpisode->setNfoContent(xmlContent);
-        subEpisode->setSyncNeeded(true);
-        subEpisode->setChanged(false);
-        m_persistence.tvShows.update(subEpisode);
-    }
-
     QFileInfo fi(episode->files().first().toString());
     for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowEpisodeNfo)) {
         QString saveFileName =
@@ -1052,13 +1062,15 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
         if (!saveFileDir.exists()) {
             saveFileDir.mkpath(".");
         }
-        QFile file(saveFilePath);
+        QSaveFile file(saveFilePath);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             qCCritical(generic) << "[KodiXml] NFO file could not be opened for writing" << saveFileName;
             return false;
         }
-        file.write(xmlContent);
-        file.close();
+        if (file.write(xmlContent) != xmlContent.size() || !file.commit()) {
+            qCCritical(generic) << "[KodiXml] NFO file could not be saved" << saveFilePath << file.errorString();
+            return false;
+        }
     }
 
     fi.setFile(episode->files().first().toString());
@@ -1066,14 +1078,23 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
         if (helper::isBluRay(episode->files().at(0)) || helper::isDvd(episode->files().first())) {
             QDir dir = fi.dir();
             dir.cdUp();
-            saveFile(dir.absolutePath() + "/thumb.jpg", episode->thumbnailImage());
+            if (!saveFile(dir.absolutePath() + "/thumb.jpg", episode->thumbnailImage())) {
+                qCCritical(generic) << "[KodiXml] Could not save episode thumbnail in" << dir.absolutePath();
+                return false;
+            }
         } else if (helper::isDvd(episode->files().first(), true)) {
-            saveFile(fi.dir().absolutePath() + "/thumb.jpg", episode->thumbnailImage());
+            if (!saveFile(fi.dir().absolutePath() + "/thumb.jpg", episode->thumbnailImage())) {
+                qCCritical(generic) << "[KodiXml] Could not save episode thumbnail in" << fi.absolutePath();
+                return false;
+            }
         } else {
             for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowEpisodeThumb)) {
                 QString saveFileName =
                     dataFile.saveFileName(fi.fileName(), SeasonNumber::NoSeason, episode->files().count() > 1);
-                saveFile(fi.absolutePath() + "/" + saveFileName, episode->thumbnailImage());
+                if (!saveFile(fi.absolutePath() + "/" + saveFileName, episode->thumbnailImage())) {
+                    qCCritical(generic) << "[KodiXml] Could not save episode thumbnail" << saveFileName;
+                    return false;
+                }
             }
         }
     }
@@ -1083,14 +1104,26 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
         if (helper::isBluRay(episode->files().first()) || helper::isDvd(episode->files().at(0))) {
             QDir dir = fi.dir();
             dir.cdUp();
-            QFile(dir.absolutePath() + "/thumb.jpg").remove();
+            QFile thumbnail(dir.absolutePath() + "/thumb.jpg");
+            if (thumbnail.exists() && !thumbnail.remove()) {
+                qCCritical(generic) << "[KodiXml] Could not remove episode thumbnail" << thumbnail.fileName();
+                return false;
+            }
         } else if (helper::isDvd(episode->files().first(), true)) {
-            QFile(fi.dir().absolutePath() + "/thumb.jpg").remove();
+            QFile thumbnail(fi.dir().absolutePath() + "/thumb.jpg");
+            if (thumbnail.exists() && !thumbnail.remove()) {
+                qCCritical(generic) << "[KodiXml] Could not remove episode thumbnail" << thumbnail.fileName();
+                return false;
+            }
         } else {
             for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowEpisodeThumb)) {
                 QString saveFileName =
                     dataFile.saveFileName(fi.fileName(), SeasonNumber::NoSeason, episode->files().count() > 1);
-                QFile(fi.absolutePath() + "/" + saveFileName).remove();
+                QFile thumbnail(fi.absolutePath() + "/" + saveFileName);
+                if (thumbnail.exists() && !thumbnail.remove()) {
+                    qCCritical(generic) << "[KodiXml] Could not remove episode thumbnail" << thumbnail.fileName();
+                    return false;
+                }
             }
         }
     }
@@ -1102,10 +1135,27 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
             dir.mkdir(fi.absolutePath() + "/" + ".actors");
             QString actorName = actor->name;
             actorName = actorName.replace(" ", "_");
-            saveFile(fi.absolutePath() + "/" + ".actors" + "/" + actorName + ".jpg", actor->image);
+            if (!saveFile(fi.absolutePath() + "/.actors/" + actorName + ".jpg", actor->image)) {
+                qCCritical(generic) << "[KodiXml] Could not save episode actor image" << actorName;
+                return false;
+            }
         }
     }
 
+    for (TvShowEpisode* subEpisode : episodes) {
+        subEpisode->setNfoContent(xmlContent);
+        if (subEpisode == episode) {
+            subEpisode->clearImages();
+        }
+        subEpisode->setSyncNeeded(true);
+        const bool pendingArtwork = subEpisode != episode
+                                    && (subEpisode->thumbnailImageChanged()
+                                        || subEpisode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
+        if (!pendingArtwork) {
+            subEpisode->setChanged(false);
+        }
+        m_persistence.tvShows.update(subEpisode);
+    }
     return true;
 }
 
@@ -1254,12 +1304,10 @@ bool KodiXml::saveFile(QString filename, QByteArray data)
     if (!saveFileDir.exists()) {
         saveFileDir.mkpath(".");
     }
-    QFile file(filename);
+    QSaveFile file(filename);
 
     if (file.open(QIODevice::WriteOnly)) {
-        file.write(data);
-        file.close();
-        return true;
+        return file.write(data) == data.size() && file.commit();
     }
     return false;
 }

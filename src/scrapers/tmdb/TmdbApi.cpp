@@ -231,7 +231,7 @@ QUrl TmdbApi::getMovieSearchUrl(const QString& searchStr,
         return makeApiUrl(QStringLiteral("/find/") + searchStr, locale, queries);
     }
 
-    queries.addQueryItem("page", "1"); // Only query first page as of now.
+    queries.addQueryItem("page", "1");
     queries.addQueryItem("query", searchStr);
     queries.addQueryItem("include_adult", includeAdult ? "true" : "false");
 

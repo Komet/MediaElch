@@ -4,6 +4,7 @@ target_sources(
   mediaelch_unit_test
   PRIVATE
     main.cpp
+    database/testDatabaseId.cpp
     data/testImdbId.cpp
     data/testLocale.cpp
     data/testTmdbId.cpp
@@ -15,6 +16,11 @@ target_sources(
     data/testResumeTime.cpp
     export/test.ExportTemplateLoader.cpp
     export/testCsvExport.cpp
+    export/testCsvMovieExport.cpp
+    export/testCsvTvShowExport.cpp
+    export/testCsvTvEpisodeExport.cpp
+    export/testCsvConcertExport.cpp
+    export/testCsvMusicExport.cpp
     export/testTableWriter.cpp
     file/testNameFormatter.cpp
     file/testStackedBaseName.cpp
@@ -25,7 +31,9 @@ target_sources(
     media/testPath.cpp
     media/testFileFilter.cpp
     media/testImageUtils.cpp
+    media/testImageCache.cpp
     network/testNetworkRequest.cpp
+    network/testDownloadManager.cpp
     model/testMovieModel.cpp
     model/testTvShowModel.cpp
     model/testConcertModel.cpp
@@ -39,6 +47,7 @@ target_sources(
     scrapers/testImdbTvEpisodeParser.cpp
     scrapers/custom_movie_scraper/StubMovieScraper.cpp
     scrapers/custom_movie_scraper/testCustomMovieScraper.cpp
+    scrapers/testTmdbMovieSearchJob.cpp
     scrapers/testMovieMerger.cpp
     scrapers/testScraperUtils.cpp
     settings/testAdvancedSettings.cpp

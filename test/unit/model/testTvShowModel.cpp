@@ -4,9 +4,14 @@
 #include "data/tv_show/TvShowEpisode.h"
 #include "model/TvShowModel.h"
 #include "scrapers/tv_show/empty/EmptyTvScraper.h"
+#include "ui/small_widgets/TvShowTreeView.h"
 
 #include <QAbstractItemModelTester>
+#include <QHeaderView>
+#include <QImage>
 #include <QSignalSpy>
+#include <QStandardItemModel>
+#include <QStyleOptionViewItem>
 #include <memory>
 
 namespace {
@@ -16,10 +21,21 @@ class TitleTestScraper : public mediaelch::scraper::EmptyTv
 public:
     QString title;
     QString originalTitle;
+    bool fail = false;
 
     mediaelch::scraper::ShowScrapeJob* loadShow(mediaelch::scraper::ShowScrapeJob::Config config) override
     {
-        auto* job = new mediaelch::scraper::EmptyShowScrapeJob(std::move(config), this);
+        class Job : public mediaelch::scraper::EmptyShowScrapeJob
+        {
+        public:
+            Job(Config config, bool fail, QObject* parent) : EmptyShowScrapeJob(std::move(config), parent)
+            {
+                if (fail) {
+                    setScraperError({mediaelch::ScraperError::Type::NetworkError, "Test failure", {}});
+                }
+            }
+        };
+        auto* job = new Job(std::move(config), fail, this);
         job->tvShow().setTitle(title);
         job->tvShow().setOriginalTitle(originalTitle);
         job->tvShow().setOverview("New overview");
@@ -63,6 +79,82 @@ TEST_CASE("TvShowModel", "[model][tv_show]")
         CHECK(v.isValid());
     }
 }
+
+    TEST_CASE("Failed show scraping preserves metadata and completes loading", "[model][tv_show][scrape_failure]")
+    {
+        TvShow show;
+        show.setTitle("Existing title");
+        show.setOverview("Existing overview");
+        show.setGenres({"Drama"});
+        Rating rating;
+        rating.source = "imdb";
+        rating.rating = 8.0;
+        show.ratings().setOrAddRating(rating);
+        show.setChanged(false);
+        TitleTestScraper scraper;
+        scraper.fail = true;
+        QSignalSpy loaded(&show, &TvShow::sigLoaded);
+        show.scrapeData(&scraper,
+            mediaelch::scraper::ShowIdentifier{},
+            mediaelch::Locale::English,
+            SeasonOrder::Aired,
+            TvShowUpdateType::Show,
+            {ShowScraperInfo::Title, ShowScraperInfo::Overview, ShowScraperInfo::Genres, ShowScraperInfo::Rating},
+            {});
+        REQUIRE(loaded.wait(5000));
+        CHECK(show.title() == "Existing title");
+        CHECK(show.overview() == "Existing overview");
+        CHECK(show.genres() == QStringList{"Drama"});
+        REQUIRE(show.ratings().size() == 1);
+        CHECK(show.ratings().first().rating == 8.0);
+        CHECK_FALSE(show.hasChanged());
+    }
+
+    TEST_CASE("Removing replacement episode artwork retains the disk deletion request", "[model][tv_show][artwork]")
+    {
+        TvShowEpisode episode;
+        episode.removeImage(ImageType::TvShowEpisodeThumb);
+        episode.setThumbnailImage("replacement");
+        CHECK_FALSE(episode.imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
+        episode.removeImage(ImageType::TvShowEpisodeThumb);
+        CHECK(episode.imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
+        CHECK(episode.thumbnailImage().isEmpty());
+        CHECK_FALSE(episode.thumbnailImageChanged());
+    }
+
+    TEST_CASE("Long episode titles cannot overwrite artwork columns", "[model][tv_show][artwork]")
+    {
+        class View : public TvShowTreeView
+        {
+        public:
+            using TvShowTreeView::drawRow;
+        } view;
+        QStandardItemModel model(1, 2);
+        model.setData(model.index(0, 0), static_cast<int>(TvShowType::Episode), TvShowRoles::Type);
+        QPixmap icon(14, 14);
+        icon.fill(Qt::green);
+        model.setData(model.index(0, 1), QIcon(icon), Qt::DecorationRole);
+        view.setModel(&model);
+        view.setIconSize(QSize(14, 14));
+        view.header()->setSectionResizeMode(QHeaderView::Fixed);
+        view.header()->setStretchLastSection(false);
+        view.header()->resizeSection(0, 140);
+        view.header()->resizeSection(1, 100);
+        QStyleOptionViewItem option;
+        option.rect = QRect(0, 0, 240, 36);
+        option.palette = view.palette();
+        const auto render = [&](const QString& title) {
+            model.setData(model.index(0, 0), title);
+            QImage image(240, 36, QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            view.drawRow(&painter, option, model.index(0, 0));
+            return image.copy(140, 0, 100, 36);
+        };
+        const QImage shortTitle = render("Short");
+        const QImage longTitle = render(QString(200, 'W'));
+        CHECK(shortTitle == longTitle);
+    }
 
 TEST_CASE("Scraping a TV show preserves its title when the scraper returns an empty title", "[model][tv_show]")
 {

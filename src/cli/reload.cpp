@@ -8,18 +8,16 @@
 namespace mediaelch {
 namespace cli {
 
-void reloadMovies()
+void reloadMovies(const DirectorySettings& directories)
 {
-    Manager::instance()->movieFileSearcher()->setMovieDirectories(
-        Settings::instance()->directorySettings().movieDirectories());
+    Manager::instance()->movieFileSearcher()->setMovieDirectories(directories.movieDirectories());
     Manager::instance()->movieFileSearcher()->reload(true);
     std::cout << "Movies reloaded." << '\n';
 }
 
-void reloadTvShows()
+void reloadTvShows(const DirectorySettings& directories)
 {
-    Manager::instance()->tvShowFileSearcher()->setTvShowDirectories(
-        Settings::instance()->directorySettings().tvShowDirectories());
+    Manager::instance()->tvShowFileSearcher()->setTvShowDirectories(directories.tvShowDirectories());
     // The global TvShowFilesWidget instance is set in its constructor...
     // TODO: Don't implicitly expect that it is instantiated somewhere.
     TvShowFilesWidget filesWidget;
@@ -27,40 +25,38 @@ void reloadTvShows()
     std::cout << "Concerts reloaded." << '\n';
 }
 
-void reloadConcerts()
+void reloadConcerts(const DirectorySettings& directories)
 {
-    Manager::instance()->concertFileSearcher()->setConcertDirectories(
-        Settings::instance()->directorySettings().concertDirectories());
+    Manager::instance()->concertFileSearcher()->setConcertDirectories(directories.concertDirectories());
     Manager::instance()->concertFileSearcher()->reload(true);
     std::cout << "Concerts reloaded." << '\n';
 }
 
-void reloadMusic()
+void reloadMusic(const DirectorySettings& directories)
 {
-    Manager::instance()->musicFileSearcher()->setMusicDirectories(
-        Settings::instance()->directorySettings().musicDirectories());
+    Manager::instance()->musicFileSearcher()->setMusicDirectories(directories.musicDirectories());
     Manager::instance()->musicFileSearcher()->reload(true);
     std::cout << "Music reloaded." << '\n';
 }
 
-void reloadEntries(ReloadConfig config)
+void reloadEntries(ReloadConfig config, const DirectorySettings& directories)
 {
     switch (config.mediaType) {
-    case MediaType::Movie: reloadMovies(); break;
-    case MediaType::TvShow: reloadTvShows(); break;
-    case MediaType::Concert: reloadConcerts(); break;
-    case MediaType::Music: reloadMusic(); break;
+    case MediaType::Movie: reloadMovies(directories); break;
+    case MediaType::TvShow: reloadTvShows(directories); break;
+    case MediaType::Concert: reloadConcerts(directories); break;
+    case MediaType::Music: reloadMusic(directories); break;
     case MediaType::All:
-        reloadMovies();
-        reloadTvShows();
-        reloadConcerts();
-        reloadMusic();
+        reloadMovies(directories);
+        reloadTvShows(directories);
+        reloadConcerts(directories);
+        reloadMusic(directories);
         break;
     case MediaType::Unknown: break;
     }
 }
 
-int reload(QApplication& app, QCommandLineParser& parser)
+int reload(QApplication& app, QCommandLineParser& parser, const DirectorySettings& directories)
 {
     parser.clearPositionalArguments();
     // re-add this command so that it appears when help is printed
@@ -80,7 +76,7 @@ int reload(QApplication& app, QCommandLineParser& parser)
         return 1;
     }
 
-    reloadEntries(config);
+    reloadEntries(config, directories);
 
     return 1;
 }

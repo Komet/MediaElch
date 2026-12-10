@@ -108,7 +108,7 @@ int FileScannerDialog::exec()
     adjustSize();
 
     if (m_forceReload) {
-        ImageCache::instance()->clearCache();
+        Manager::instance()->imageCache()->clearCache();
     }
 
     switch (m_reloadType) {

@@ -824,11 +824,11 @@ void TvShowWidgetTvShow::onPosterDownloadFinished(DownloadManagerElement elem)
         if (elem.imageType == ImageType::TvShowSeasonBackdrop) {
             mediaelch::resizeBackdrop(elem.data);
         }
-        ImageCache::instance()->invalidateImages(mediaelch::FilePath(
+        Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
             Manager::instance()->mediaCenterInterface()->imageFileName(elem.show, elem.imageType, elem.season)));
         elem.show->setSeasonImage(elem.season, elem.imageType, elem.data);
     } else if (elem.imageType == ImageType::TvShowEpisodeThumb && elem.episode != nullptr) {
-        ImageCache::instance()->invalidateImages(mediaelch::FilePath(
+        Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
             Manager::instance()->mediaCenterInterface()->imageFileName(elem.episode, elem.imageType)));
         elem.episode->setThumbnailImage(elem.data);
     } else if (elem.imageType == ImageType::TvShowExtraFanart) {
@@ -846,7 +846,7 @@ void TvShowWidgetTvShow::onPosterDownloadFinished(DownloadManagerElement elem)
                 if (m_show == elem.show) {
                     image->setImage(elem.data);
                 }
-                ImageCache::instance()->invalidateImages(mediaelch::FilePath(
+                Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
                     Manager::instance()->mediaCenterInterface()->imageFileName(elem.show, elem.imageType)));
                 elem.show->setImage(elem.imageType, elem.data);
                 break;

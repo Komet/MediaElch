@@ -5,10 +5,74 @@
 #include "scrapers/ScraperUtils.h"
 #include "scrapers/tv_show/ShowMerger.h"
 #include "scrapers/tv_show/empty/EmptyTvScraper.h"
+#include "scrapers/omdb/OmdbApi.h"
+#include "scrapers/tv_show/omdb/OmdbTvSeasonScrapeJob.h"
 #include "ui/small_widgets/MyCheckBox.h"
 #include "ui/tv_show/TvShowCommonWidgets.h"
 
+#include <QSignalSpy>
+#include <QTimer>
+#include <QUrlQuery>
+
 using namespace mediaelch;
+
+TEST_CASE("OMDb season scraping loads individual episode artwork", "[scrapers][omdb][season]")
+{
+    class Api : public scraper::OmdbApi
+    {
+    public:
+        bool failEpisode = false;
+        int episodeRequests = 0;
+        void sendGetRequest(const QUrl& url, ApiCallback callback) override
+        {
+            const bool episode = QUrlQuery(url).hasQueryItem("Episode") || !QUrlQuery(url).hasQueryItem("Season");
+            if (episode) {
+                ++episodeRequests;
+            }
+            QTimer::singleShot(0, this, [this, episode, callback]() {
+                if (episode && failEpisode) {
+                    callback({}, {ScraperError::Type::NetworkError, "Episode failed", {}});
+                } else {
+                    const QByteArray json = episode
+                                                ? R"({"Title":"Episode","Season":"1","Episode":"1","Poster":"https://example.test/thumb.jpg","Plot":"Episode plot"})"
+                                                : R"({"Episodes":[{"Episode":"1","Title":"Summary","imdbID":"tt1234567"}]})";
+                    callback(QJsonDocument::fromJson(json), {});
+                }
+            });
+        }
+    } api;
+    QSet<EpisodeScraperInfo> details{EpisodeScraperInfo::Title, EpisodeScraperInfo::Thumbnail};
+    SECTION("failed details do not expose empty thumbnails to the merger")
+    {
+        api.failEpisode = true;
+    }
+    SECTION("summary-only requests do not need extra API calls")
+    {
+        details = {EpisodeScraperInfo::Title};
+    }
+    SECTION("thumbnail requests load individual episodes")
+    {
+    }
+    scraper::OmdbTvSeasonScrapeJob job(api,
+        {scraper::ShowIdentifier("tt7654321"), Locale::English, {SeasonNumber(1)}, SeasonOrder::Aired, details});
+    QSignalSpy finished(&job, &scraper::SeasonScrapeJob::loadFinished);
+    job.start();
+    REQUIRE(finished.wait(5000));
+    if (api.failEpisode) {
+        CHECK(job.hasError());
+        CHECK(job.episodes().isEmpty());
+    } else {
+        REQUIRE(job.episodes().size() == 1);
+        const auto* episode = job.episodes().first();
+        if (details.contains(EpisodeScraperInfo::Thumbnail)) {
+            CHECK(episode->thumbnail() == QUrl("https://example.test/thumb.jpg"));
+            CHECK(api.episodeRequests == 1);
+        } else {
+            CHECK(api.episodeRequests == 0);
+            CHECK(episode->title() == "Summary");
+        }
+    }
+}
 
 TEST_CASE("HTML normalization", "[scrapers]")
 {

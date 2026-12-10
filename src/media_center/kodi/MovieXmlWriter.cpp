@@ -86,10 +86,16 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
     // id
     xml.writeTextElement("id", m_movie.imdbId().toString());
     // unique id: IMDb and TMDB
-    // TODO: The first valid ID should be default.
+    bool hasDefault = false;
+    const auto addDefaultIfFirst = [&hasDefault, &xml]() {
+        if (!hasDefault) {
+            xml.writeAttribute("default", "true");
+            hasDefault = true;
+        }
+    };
     if (m_movie.imdbId().isValid()) {
         xml.writeStartElement("uniqueid");
-        xml.writeAttribute("default", "true");
+        addDefaultIfFirst();
         xml.writeAttribute("type", "imdb");
         xml.writeCharacters(m_movie.imdbId().toString());
         xml.writeEndElement();
@@ -97,12 +103,14 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
     if (m_movie.tmdbId().isValid()) {
         xml.writeStartElement("uniqueid");
         xml.writeAttribute("type", "tmdb");
+        addDefaultIfFirst();
         xml.writeCharacters(m_movie.tmdbId().toString());
         xml.writeEndElement();
     }
     if (m_movie.wikidataId().isValid()) {
         xml.writeStartElement("uniqueid");
         xml.writeAttribute("type", "wikidata");
+        addDefaultIfFirst();
         xml.writeCharacters(m_movie.wikidataId().toString());
         xml.writeEndElement();
     }
