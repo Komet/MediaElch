@@ -109,7 +109,7 @@ static void printUnsupported(QString command)
     std::cout << "Command '" << command.toStdString() << "' not supported, yet." << '\n';
 }
 
-static int parseArguments(QApplication& app)
+static int parseArguments(QApplication& app, const DirectorySettings& directories)
 {
     QCommandLineParser parser;
     // custom help option that lists all commands
@@ -134,8 +134,8 @@ static int parseArguments(QApplication& app)
     switch (commandFromString(command)) {
     case Command::Help: printHelp(); return 0;
     case Command::Version: printVersion(); return 0;
-    case Command::List: return mediaelch::cli::list(app, parser);
-    case Command::Reload: return mediaelch::cli::reload(app, parser);
+    case Command::List: return mediaelch::cli::list(app, parser, directories);
+    case Command::Reload: return mediaelch::cli::reload(app, parser, directories);
     case Command::Settings:
     case Command::Sync:
     case Command::Add: printUnsupported(command); return 1;
@@ -183,7 +183,8 @@ int main(int argc, char** argv)
 
     qInstallMessageHandler(mediaelch::cli::messageHandler);
 
-    Settings::instance(QCoreApplication::instance())->loadSettings();
+    Settings& settings = *Settings::instance(QCoreApplication::instance());
+    settings.loadSettings();
 
-    return parseArguments(app);
+    return parseArguments(app, settings.directorySettings());
 }
