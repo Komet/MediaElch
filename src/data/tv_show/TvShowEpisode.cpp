@@ -229,9 +229,12 @@ bool TvShowEpisode::saveData(MediaCenterInterface* mediaCenterInterface)
     if (!m_infoLoaded) {
         m_infoLoaded = saved;
     }
-    setSyncNeeded(true);
-    setChanged(false);
-    clearImages();
+    if (saved) {
+        m_imagesToRemove.clear();
+        clearImages();
+        setSyncNeeded(true);
+        setChanged(false);
+    }
     return saved;
 }
 
@@ -259,10 +262,28 @@ void TvShowEpisode::scrapeData(mediaelch::scraper::TvScraper* scraper,
         job->episode().setNetworks(networks);
         job->episode().setCertification(certification);
 
-        clear(job->config().details);
-        scraper::copyDetailsToEpisode(*this, job->episode(), job->config().details);
+        auto details = job->config().details;
+        if (job->hasError()) {
+            qCWarning(generic) << "[TvShow] Error loading episode:" << job->errorString() << job->errorText();
+            job->deleteLater();
+            emit sigLoaded(this, false);
+            return;
+        }
+        if (details.contains(EpisodeScraperInfo::Title) && job->episode().title().isEmpty()) {
+            qCWarning(generic) << "[TvShow] Scraper returned an empty episode title for" << seasonNumber()
+                               << episodeNumber();
+            details.remove(EpisodeScraperInfo::Title);
+        }
+        if (!details.isEmpty()) {
+            const bool hadChanges = hasChanged();
+            clear(details);
+            scraper::copyDetailsToEpisode(*this, job->episode(), details);
+            if (hadChanges) {
+                setChanged(true);
+            }
+        }
         job->deleteLater();
-        emit sigLoaded(this);
+        emit sigLoaded(this, true);
     });
     scrapeJob->start();
 }
@@ -283,6 +304,7 @@ bool TvShowEpisode::isValid() const
 void TvShowEpisode::clearImages()
 {
     m_thumbnailImage = QByteArray();
+    m_thumbnailImageChanged = false;
 }
 
 bool TvShowEpisode::infoLoaded() const
@@ -816,6 +838,7 @@ void TvShowEpisode::setThumbnailImage(QByteArray thumbnail)
 {
     m_thumbnailImage = std::move(thumbnail);
     m_thumbnailImageChanged = true;
+    m_imagesToRemove.remove(ImageType::TvShowEpisodeThumb);
     setChanged(true);
 }
 
@@ -893,9 +916,8 @@ void TvShowEpisode::removeImage(ImageType type)
         if (!m_thumbnailImage.isNull()) {
             m_thumbnailImage = QByteArray();
             m_thumbnailImageChanged = false;
-        } else if (!m_imagesToRemove.contains(type)) {
-            m_imagesToRemove.insert(type);
         }
+        m_imagesToRemove.insert(type);
     }
     setChanged(true);
 }

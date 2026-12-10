@@ -907,17 +907,20 @@ void MovieWidget::onPlayLocalTrailer()
 void MovieWidget::saveInformation()
 {
     qCDebug(generic) << "[Movie] Save movie";
-    setDisabledTrue();
 
     QVector<Movie*> movies = MovieFilesWidget::instance()->selectedMovies();
     if (movies.isEmpty()) {
+        if (m_movie == nullptr) {
+            return;
+        }
         movies.append(m_movie);
     }
 
+    setDisabledTrue();
     m_savingWidget->show();
     if (movies.count() > 1) {
-        bool allSaved = true;
         int counter = 0;
+        int failedSaves = 0;
         const int moviesToSave = qsizetype_to_int(movies.count());
 
         NotificationBox::instance()->showProgressBar(tr("Saving movies..."), Constants::MovieWidgetProgressMessageId);
@@ -930,7 +933,7 @@ void MovieWidget::saveInformation()
                     counter, moviesToSave, Constants::MovieWidgetProgressMessageId);
                 QApplication::processEvents();
                 if (!movie->controller()->saveData(Manager::instance()->mediaCenterInterface())) {
-                    allSaved = false;
+                    ++failedSaves;
                     continue;
                 }
                 movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
@@ -940,26 +943,29 @@ void MovieWidget::saveInformation()
             }
         }
         NotificationBox::instance()->hideProgressBar(Constants::MovieWidgetProgressMessageId);
-        if (allSaved) {
+        if (failedSaves == 0) {
             NotificationBox::instance()->showSuccess(tr("Movies Saved"));
         } else {
-            NotificationBox::instance()->showError(tr("Could not save metadata for some movies."));
+            NotificationBox::instance()->showError(tr("%n movie(s) could not be saved.", "", failedSaves));
         }
     } else {
+        Movie* movie = movies.first();
         const int id = NotificationBox::instance()->showMessage(tr("Saving movie..."));
-        const bool saved = m_movie->controller()->saveData(Manager::instance()->mediaCenterInterface());
-        NotificationBox::instance()->removeMessage(id);
-        if (saved) {
-            m_movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
-            updateMovieInfo();
-            NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_movie->title()));
+        if (movie->controller()->saveData(Manager::instance()->mediaCenterInterface())) {
+            movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
+            if (m_movie == movie) {
+                updateMovieInfo();
+            }
+            NotificationBox::instance()->removeMessage(id);
+            NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(movie->title()));
         } else {
-            NotificationBox::instance()->showError(tr("Could not save movie metadata."));
+            NotificationBox::instance()->removeMessage(id);
+            NotificationBox::instance()->showError(tr("Could not save movie \"%1\".").arg(movie->title()));
         }
     }
     setEnabledTrue();
     m_savingWidget->hide();
-    ui->buttonRevert->setVisible(m_movie->hasChanged());
+    ui->buttonRevert->setVisible(m_movie != nullptr && m_movie->hasChanged());
 }
 
 /**
@@ -971,7 +977,6 @@ void MovieWidget::saveAll()
     setDisabledTrue();
     m_savingWidget->show();
 
-    bool allSaved = true;
     int counter = 0;
     int moviesToSave = 0;
     for (Movie* movie : Manager::instance()->movieModel()->movies()) {
@@ -984,6 +989,7 @@ void MovieWidget::saveAll()
     NotificationBox::instance()->progressBarProgress(0, moviesToSave, Constants::MovieWidgetProgressMessageId);
     QApplication::processEvents();
 
+    int failedSaves = 0;
     const auto movies = Manager::instance()->movieModel()->movies();
     for (Movie* movie : movies) {
         if (movie->hasChanged()) {
@@ -992,7 +998,7 @@ void MovieWidget::saveAll()
                 counter, moviesToSave, Constants::MovieWidgetProgressMessageId);
             QApplication::processEvents();
             if (!movie->controller()->saveData(Manager::instance()->mediaCenterInterface())) {
-                allSaved = false;
+                ++failedSaves;
                 continue;
             }
             movie->controller()->loadData(Manager::instance()->mediaCenterInterface(), true);
@@ -1004,10 +1010,10 @@ void MovieWidget::saveAll()
     setEnabledTrue();
     m_savingWidget->hide();
     NotificationBox::instance()->hideProgressBar(Constants::MovieWidgetProgressMessageId);
-    if (allSaved) {
+    if (failedSaves == 0) {
         NotificationBox::instance()->showSuccess(tr("All Movies Saved"));
     } else {
-        NotificationBox::instance()->showError(tr("Could not save metadata for some movies."));
+        NotificationBox::instance()->showError(tr("%n movie(s) could not be saved.", "", failedSaves));
     }
     ui->buttonRevert->setVisible(m_movie != nullptr && m_movie->hasChanged());
 }

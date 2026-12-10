@@ -47,7 +47,7 @@ private slots:
     void onRemoveTag(QString tag);
     void onAddActor();
     void onRemoveActor();
-    void onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale);
+    void onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success);
     void onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster>> posters);
 
     void onChooseImage();
@@ -95,6 +95,7 @@ private slots:
 private:
     Ui::TvShowWidgetTvShow* ui;
     QPointer<TvShow> m_show;
+    QSet<TvShow*> m_pendingArtworkShows;
     QLabel* m_savingWidget;
     QMovie* m_loadingMovie;
     DownloadManager* m_imageDownloadManager;

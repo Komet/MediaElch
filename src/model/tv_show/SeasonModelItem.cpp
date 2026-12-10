@@ -3,6 +3,8 @@
 #include "data/tv_show/TvShow.h"
 #include "data/tv_show/TvShowEpisode.h"
 #include "globals/Globals.h"
+#include "globals/Manager.h"
+#include "media_center/MediaCenterInterface.h"
 #include "model/tv_show/EpisodeModelItem.h"
 #include "model/tv_show/TvShowModelItem.h"
 
@@ -80,6 +82,7 @@ bool SeasonModelItem::removeChildren(int position, int count)
 void SeasonModelItem::setTvShow(TvShow* show)
 {
     m_tvShow = show;
+    invalidateArtworkCache();
 }
 
 void SeasonModelItem::setSeason(QString season)
@@ -90,6 +93,21 @@ void SeasonModelItem::setSeason(QString season)
 void SeasonModelItem::setSeasonNumber(SeasonNumber seasonNumber)
 {
     m_seasonNumber = seasonNumber;
+    m_diskArtwork.clear();
+}
+
+void SeasonModelItem::invalidateArtworkCache()
+{
+    m_diskArtwork.clear();
+    if (m_tvShow == nullptr || m_seasonNumber == SeasonNumber::NoSeason) {
+        return;
+    }
+    const QHash<int, ImageType> types{{101, ImageType::TvShowSeasonBanner},
+        {102, ImageType::TvShowSeasonPoster}, {104, ImageType::TvShowSeasonBackdrop}, {106, ImageType::TvShowSeasonThumb}};
+    for (auto it = types.cbegin(); it != types.cend(); ++it) {
+        m_diskArtwork.insert(it.key(),
+            !Manager::instance()->mediaCenterInterfaceTvShow()->imageFileName(m_tvShow, it.value(), m_seasonNumber).isEmpty());
+    }
 }
 
 TvShow* SeasonModelItem::tvShow()
@@ -144,6 +162,22 @@ QVariant SeasonModelItem::data(int column) const
         return conversionOk && m_tvShow->hasNewEpisodesInSeason(season);
     }
     case 4: return m_tvShow->syncNeeded();
+    case 101:
+    case 102:
+    case 104:
+    case 106: {
+        const ImageType type = column == 101 ? ImageType::TvShowSeasonBanner
+                               : column == 102 ? ImageType::TvShowSeasonPoster
+                               : column == 104 ? ImageType::TvShowSeasonBackdrop
+                                               : ImageType::TvShowSeasonThumb;
+        if (m_tvShow->seasonImageHasChanged(m_seasonNumber, type)) {
+            return !m_tvShow->seasonImage(m_seasonNumber, type).isEmpty();
+        }
+        if (m_tvShow->imagesToRemove().value(type).contains(m_seasonNumber)) {
+            return false;
+        }
+        return m_diskArtwork.value(column);
+    }
     }
 
     return {};

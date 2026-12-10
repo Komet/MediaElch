@@ -61,7 +61,11 @@
     </layout>
    </item>
    <item>
-    <widget class="MyLineEdit" name="searchString"/>
+    <widget class="MyLineEdit" name="searchString">
+     <property name="toolTip">
+      <string>Enter an artist or concert name, then press Enter. Results depend on the selected scraper.</string>
+     </property>
+    </widget>
    </item>
    <item>
     <widget class="QLabel" name="lblSuccessMessage">

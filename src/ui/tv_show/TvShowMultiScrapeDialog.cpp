@@ -5,6 +5,7 @@
 #include "log/Log.h"
 #include "media/ImageCache.h"
 #include "media/ImageUtils.h"
+#include "scrapers/image/FanartTv.h"
 #include "scrapers/tv_show/TvScraper.h"
 #include "scrapers/tv_show/custom/CustomTvScraper.h"
 #include "scrapers/tv_show/imdb/ImdbTv.h"
@@ -32,7 +33,7 @@ static scraper::ShowIdentifier getShowIdentifierForScraper(const scraper::TvScra
     if (scraperId == TvMaze::ID) {
         return ShowIdentifier(show.tvmazeId());
     }
-    if (scraperId == TmdbTv::ID || scraperId == CustomTvScraper::ID) {
+    if (scraperId == TmdbTv::ID || dynamic_cast<const CustomTvScraper*>(&scraper) != nullptr) {
         // The CustomTvScraper depends on TMDB
         return ShowIdentifier(show.tmdbId());
     }
@@ -53,7 +54,7 @@ static bool hasValidIdForScraper(const scraper::TvScraper& scraper, const TvShow
     if (scraperId == TvMaze::ID) {
         return show.tvmazeId().isValid();
     }
-    if (scraperId == TmdbTv::ID || scraperId == CustomTvScraper::ID) {
+    if (scraperId == TmdbTv::ID || dynamic_cast<const CustomTvScraper*>(&scraper) != nullptr) {
         // The CustomTvScraper depends on TMDB
         return show.tmdbId().isValid();
     }
@@ -352,6 +353,8 @@ void TvShowMultiScrapeDialog::scrapeNext()
                 logToUser(tr("Skipping show \"%1\" because it does not have a valid ID and you requested only shows "
                              "with an ID to be scraped.")
                         .arg(show->title()));
+                m_currentShow = nullptr;
+                m_currentEpisode = nullptr;
                 scrapeNext();
                 return;
             }
@@ -442,11 +445,18 @@ void TvShowMultiScrapeDialog::saveCurrentItem()
     }
 
     if (m_currentShow != nullptr) {
-        m_currentShow->saveData(Manager::instance()->mediaCenterInterfaceTvShow());
+        if (!m_currentShow->saveData(Manager::instance()->mediaCenterInterfaceTvShow())) {
+            showError(tr("Could not save TV show \"%1\".").arg(m_currentShow->title()));
+        }
     }
 
     if (m_currentEpisode != nullptr) {
-        m_currentEpisode->saveData(Manager::instance()->mediaCenterInterfaceTvShow());
+        if (!m_currentEpisode->saveData(Manager::instance()->mediaCenterInterfaceTvShow())) {
+            showError(tr("Could not save episode S%1E%2 of show \"%3\"")
+                          .arg(m_currentEpisode->seasonNumber().toPaddedString(),
+                              m_currentEpisode->episodeNumber().toPaddedString(),
+                              m_currentEpisode->showTitle()));
+        }
     }
 }
 
@@ -467,11 +477,15 @@ void TvShowMultiScrapeDialog::onSearchFinished(scraper::ShowSearchJob* searchJob
 
     if (searchJob->hasError()) {
         logToUser(tr("Error while searching for TV show: \"%1\"").arg(searchJob->scraperError().message));
+        m_currentShow = nullptr;
+        m_currentEpisode = nullptr;
         scrapeNext();
         return;
     }
     if (searchJob->results().isEmpty()) {
         logToUser(tr("Did not find any results for search term \"%1\".").arg(searchJob->config().query));
+        m_currentShow = nullptr;
+        m_currentEpisode = nullptr;
         scrapeNext();
         return;
     }
@@ -550,15 +564,21 @@ void TvShowMultiScrapeDialog::onScrapingFinished()
     ui->btnStartScraping->setVisible(false);
 }
 
-void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details)
+void TvShowMultiScrapeDialog::onInfoLoadDone(
+    TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success)
 {
-    Q_UNUSED(details);
-
+    Q_UNUSED(locale)
     if (show != m_currentShow) {
         qCCritical(generic) << "[TvShowMultiScrapeDialog] TV show has changed mid-scrape-process!";
         return;
     }
 
+    if (!success) {
+        logToUser(tr("Could not scrape TV show \"%1\".").arg(show->title()));
+        m_currentShow = nullptr;
+        scrapeNext();
+        return;
+    }
     if (show->showMissingEpisodes()) {
         show->clearMissingEpisodes();
         show->fillMissingEpisodes();
@@ -566,16 +586,10 @@ void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo>
 
     logToUser(tr("Finished scraping details of TV show \"%1\".").arg(show->title()));
 
-    QSet<ImageType> types = {
-        ImageType::TvShowClearArt,
-        ImageType::TvShowLogos,
-        ImageType::TvShowCharacterArt,
-        ImageType::TvShowThumb,
-        ImageType::TvShowSeasonThumb,
-    };
+    const QSet<ImageType> types = TvShowCommonWidgets::fanartImageTypes(details);
 
-    if (show->tvdbId().isValid() && details.contains(ShowScraperInfo::ExtraArts)) {
-        logToUser(tr("Start loading extra fanart from TheTvDb for TV show with ID \"%1\".") //
+    if (show->tvdbId().isValid() && !types.isEmpty()) {
+        logToUser(tr("Start loading images from Fanart.tv for TV show with ID \"%1\".") //
                 .arg(show->tvdbId().toString()));
         connect(Manager::instance()->fanartTv(),
             &mediaelch::scraper::ImageProvider::sigTvShowImagesLoaded,
@@ -585,6 +599,9 @@ void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo>
         Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, m_currentLanguage);
 
     } else {
+        if (!types.isEmpty() && !show->tvdbId().isValid()) {
+            qCWarning(generic) << "[TvShowMultiScrapeDialog] Cannot load Fanart.tv images without a TVDB ID";
+        }
         onLoadDone(show, {});
     }
 }
@@ -592,23 +609,34 @@ void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo>
 void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster>> posters)
 {
     if (show != m_currentShow) {
-        qCCritical(generic) << "[TvShowMultiScrapeDialog] TV show has changed mid-scrape-process!";
         return;
     }
 
     int downloadsSize = 0;
-    if (!show->posters().isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Poster)) {
-        addDownload(ImageType::TvShowPoster, show->posters().at(0).originalUrl, show);
+    const bool customScraper = dynamic_cast<scraper::CustomTvScraper*>(m_currentScraper) != nullptr;
+    const auto sources = Settings::instance()->customTvScraperShow();
+    const auto preferFanart = [&sources, customScraper](ShowScraperInfo detail) {
+        return customScraper && sources.value(detail) == scraper::FanartTv::ID;
+    };
+    const QUrl posterUrl = TvShowCommonWidgets::preferredImage(
+        show->posters(), posters.value(ImageType::TvShowPoster), preferFanart(ShowScraperInfo::Poster));
+    if (!posterUrl.isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Poster)) {
+        addDownload(ImageType::TvShowPoster, posterUrl, show);
         downloadsSize++;
     }
 
-    if (!show->backdrops().isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Fanart)) {
-        addDownload(ImageType::TvShowBackdrop, show->backdrops().at(0).originalUrl, show);
+    const QUrl backdropUrl = TvShowCommonWidgets::preferredImage(
+        show->backdrops(), posters.value(ImageType::TvShowBackdrop), preferFanart(ShowScraperInfo::Fanart));
+    if (!backdropUrl.isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Fanart)) {
+        addDownload(ImageType::TvShowBackdrop, backdropUrl, show);
         downloadsSize++;
     }
 
-    if (!show->banners().isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::Banner)) {
-        addDownload(ImageType::TvShowBanner, show->banners().at(0).originalUrl, show);
+    const auto fanartBanners = posters.value(ImageType::TvShowBanner);
+    const QUrl bannerUrl = TvShowCommonWidgets::preferredImage(
+        show->banners(), fanartBanners, preferFanart(ShowScraperInfo::Banner));
+    if (m_showDetailsToLoad.contains(ShowScraperInfo::Banner) && !bannerUrl.isEmpty()) {
+        addDownload(ImageType::TvShowBanner, bannerUrl, show);
         downloadsSize++;
     }
 
@@ -628,7 +656,7 @@ void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<P
                    && !it.value().isEmpty()) {
             addDownload(ImageType::TvShowLogos, it.value().at(0).originalUrl, show);
             downloadsSize++;
-        } else if (m_showDetailsToLoad.contains(ShowScraperInfo::ExtraArts) && it.key() == ImageType::TvShowThumb
+        } else if (m_showDetailsToLoad.contains(ShowScraperInfo::Thumb) && it.key() == ImageType::TvShowThumb
                    && !it.value().isEmpty()) {
             addDownload(ImageType::TvShowThumb, it.value().at(0).originalUrl, show);
             downloadsSize++;
@@ -660,8 +688,12 @@ void TvShowMultiScrapeDialog::onLoadDone(TvShow* show, QMap<ImageType, QVector<P
     }
 
     for (SeasonNumber season : show->seasons()) {
-        if (!show->seasonPosters(season).isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::SeasonPoster)) {
-            addDownload(ImageType::TvShowSeasonPoster, show->seasonPosters(season).at(0).originalUrl, show, season);
+        const QUrl seasonPoster = TvShowCommonWidgets::preferredImage(show->seasonPosters(season),
+            posters.value(ImageType::TvShowSeasonPoster),
+            preferFanart(ShowScraperInfo::SeasonPoster),
+            season);
+        if (!seasonPoster.isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::SeasonPoster)) {
+            addDownload(ImageType::TvShowSeasonPoster, seasonPoster, show, season);
             downloadsSize++;
         }
         if (!show->seasonBackdrops(season).isEmpty() && m_showDetailsToLoad.contains(ShowScraperInfo::SeasonBackdrop)) {
@@ -713,6 +745,10 @@ void TvShowMultiScrapeDialog::addDownload(ImageType imageType, QUrl url, TvShowE
 
 void TvShowMultiScrapeDialog::onDownloadFinished(DownloadManagerElement elem)
 {
+    if (elem.data.isEmpty()) {
+        logToUser(tr("Could not download image: %1").arg(elem.url.toString()));
+        return;
+    }
     if (elem.show != nullptr) {
         int left = m_downloadManager->downloadsLeftForShow(m_currentShow);
         ui->progressItem->setValue(ui->progressItem->maximum() - left);
@@ -734,6 +770,8 @@ void TvShowMultiScrapeDialog::onDownloadFinished(DownloadManagerElement elem)
             elem.show->setImage(elem.imageType, elem.data);
         }
     } else if ((elem.episode != nullptr) && elem.imageType == ImageType::TvShowEpisodeThumb) {
+        Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
+            Manager::instance()->mediaCenterInterface()->imageFileName(elem.episode, elem.imageType)));
         elem.episode->setThumbnailImage(elem.data);
         // scrapeNext();
     }
@@ -852,13 +890,19 @@ void TvShowMultiScrapeDialog::setupLanguageDropdown()
     ui->comboLanguage->setupLanguages(meta.supportedLanguages, m_currentLanguage);
 }
 
-void TvShowMultiScrapeDialog::onEpisodeLoadDone()
+void TvShowMultiScrapeDialog::onEpisodeLoadDone(TvShowEpisode* episode, bool success)
 {
-    auto* episode = dynamic_cast<TvShowEpisode*>(QObject::sender());
-    if (episode == nullptr) {
+    if (episode == nullptr || episode != m_currentEpisode) {
         return;
     }
 
+    if (!success) {
+        logToUser(tr("Could not scrape episode S%1E%2.")
+                      .arg(episode->seasonNumber().toPaddedString(), episode->episodeNumber().toPaddedString()));
+        m_currentEpisode = nullptr;
+        scrapeNext();
+        return;
+    }
     bool addedNewDownload = false;
 
     logToUser(tr("S%2E%3: Finished scraping episode details. Title is: \"%1\".")

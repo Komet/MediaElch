@@ -61,7 +61,6 @@ FanartTv::FanartTv(FanartTvConfiguration& settings, QObject* parent) :
 
     m_meta.languagePriority =
         QVector<QString>({settings.language().language(), FanartTvConfiguration::defaultLocale().language()});
-
 }
 
 const ImageProvider::ScraperMeta& FanartTv::meta() const
@@ -531,8 +530,9 @@ void FanartTv::onLoadAllTvShowDataFinished()
         for (const auto type : types) {
             posters.insert(type, parseTvShowData(msg, type));
         }
+    } else {
+        qCWarning(generic) << "[FanartTv] Failed to load TV show images:" << reply->errorString();
     }
-    reply->deleteLater();
     emit sigTvShowImagesLoaded(show, posters);
 }
 

@@ -56,13 +56,8 @@ TvShowModel::TvShowModel(QObject* parent) : QAbstractItemModel(parent)
 
 int TvShowModel::columnCount(const QModelIndex& parent) const
 {
-    if (!parent.isValid()) {
-        // the root item: columns for all children (TV shows)
-        // each icon is a column + text
-        return qsizetype_to_int(m_icons.size() + 1);
-    }
-    // All other items (season/episodes) only have one column
-    return 1;
+    Q_UNUSED(parent);
+    return qsizetype_to_int(m_icons.size() + 1);
 }
 
 QVariant TvShowModel::data(const QModelIndex& index, int role) const
@@ -76,15 +71,21 @@ QVariant TvShowModel::data(const QModelIndex& index, int role) const
 
     if (index.column() != 0) { // column 0 => text
         if (role == Qt::DecorationRole) {
+            int detail = 0;
+            int iconRole = 0;
             switch (index.column()) {
-            case 1: return m_icons.value(TvShowRoles::HasPoster).value(item.data(102).toBool());
-            case 2: return m_icons.value(TvShowRoles::HasFanart).value(item.data(104).toBool());
-            case 3: return m_icons.value(TvShowRoles::HasExtraFanart).value(item.data(103).toBool());
-            case 4: return m_icons.value(TvShowRoles::HasThumb).value(item.data(106).toBool());
-            case 5: return m_icons.value(TvShowRoles::HasLogo).value(item.data(105).toBool());
-            case 6: return m_icons.value(TvShowRoles::HasClearArt).value(item.data(107).toBool());
-            case 7: return m_icons.value(TvShowRoles::HasCharacterArt).value(item.data(108).toBool());
-            case 8: return m_icons.value(TvShowRoles::HasBanner).value(item.data(101).toBool());
+            case 1: detail = 102; iconRole = TvShowRoles::HasPoster; break;
+            case 2: detail = 104; iconRole = TvShowRoles::HasFanart; break;
+            case 3: detail = 103; iconRole = TvShowRoles::HasExtraFanart; break;
+            case 4: detail = 106; iconRole = TvShowRoles::HasThumb; break;
+            case 5: detail = 105; iconRole = TvShowRoles::HasLogo; break;
+            case 6: detail = 107; iconRole = TvShowRoles::HasClearArt; break;
+            case 7: detail = 108; iconRole = TvShowRoles::HasCharacterArt; break;
+            case 8: detail = 101; iconRole = TvShowRoles::HasBanner; break;
+            }
+            const QVariant value = item.data(detail);
+            if (value.isValid()) {
+                return m_icons.value(iconRole).value(value.toBool());
             }
         } else if (role == Qt::ToolTipRole) {
             switch (index.column()) {
@@ -297,19 +298,26 @@ void TvShowModel::onSigChanged(TvShowModelItem* showItem, SeasonModelItem* seaso
     const QModelIndex showIndex = index(showItem->indexInParent(), 0);
     const QModelIndex seasonIndex = index(seasonItem->indexInParent(), 0, showIndex);
     const QModelIndex modelIndex = index(episodeItem->indexInParent(), 0, seasonIndex);
-    emit dataChanged(modelIndex, modelIndex);
+    emit dataChanged(modelIndex, index(modelIndex.row(), columnCount(seasonIndex) - 1, seasonIndex));
 }
 
 void TvShowModel::onShowChanged(TvShow* show)
 {
+    if (!show->hasChanged()) {
+        for (SeasonModelItem* season : show->modelItem()->seasons()) {
+            season->invalidateArtworkCache();
+        }
+    }
     const QModelIndex modelIndex = index(show->modelItem()->indexInParent(), 0);
 
     // Season names may have changed
     const int count = rowCount(modelIndex);
-    emit dataChanged(index(0, 0, modelIndex), index(count - 1, 0, modelIndex));
+    if (count > 0) {
+        emit dataChanged(index(0, 0, modelIndex), index(count - 1, columnCount(modelIndex) - 1, modelIndex));
+    }
 
     // Show itself may have changed
-    emit dataChanged(modelIndex, modelIndex);
+    emit dataChanged(modelIndex, index(modelIndex.row(), columnCount() - 1));
 }
 
 QVector<TvShow*> TvShowModel::tvShows()

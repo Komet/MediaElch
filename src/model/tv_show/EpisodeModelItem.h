@@ -60,4 +60,6 @@ public:
 private:
     SeasonModelItem& m_parentItem;
     TvShowEpisode* m_tvShowEpisode = nullptr;
+    bool m_hasDiskThumbnail = false;
+    void refreshArtworkCache();
 };

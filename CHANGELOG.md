@@ -15,6 +15,12 @@
 
 ### Fixed
 
+- TV shows: Failed scrapes preserve existing metadata, and failed episode saves
+  retain unsaved edits, including multi-episode files.
+- Artwork: Removing a replacement thumbnail still deletes the original file;
+  saved episode thumbnails and long episode titles no longer obscure artwork status.
+- OMDb: Season scraping loads episode details when artwork or other details
+  unavailable in season summaries are requested.
 - UI: 
   - The movie search widget is no longer stuck in case of network errors.
   - Fixed potential crash when dragging an image onto the image dialog.
@@ -35,6 +41,7 @@
   Thanks to GitHub user `@Quppa` for the help!
 - Music: If an album's cover can't be found, MediaElch may have crashed (#1918)
 - Renamer:
+  - Existing destinations, including symlink targets, are not overwritten.
   - When the target movie folder already existed, the collision counter was
     appended repeatedly ("Movie 1 2 3") instead of counting up ("Movie 2")
   - Renaming a movie/concert/episode that has no files no longer risks a crash;

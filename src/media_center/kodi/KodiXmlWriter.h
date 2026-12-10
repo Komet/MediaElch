@@ -8,6 +8,7 @@
 #include <QXmlStreamWriter>
 
 class Ratings;
+struct Poster;
 
 namespace mediaelch {
 namespace kodi {
@@ -25,6 +26,9 @@ public:
 
     bool writeThumbUrlsToNfo() const;
     void setWriteThumbUrlsToNfo(bool writeThumbUrlsToNfo);
+
+protected:
+    bool canWriteThumb(const Poster& poster, qsizetype& bytesWritten) const;
 
 private:
     KodiVersion m_version;

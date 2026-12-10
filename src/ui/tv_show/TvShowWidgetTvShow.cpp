@@ -8,10 +8,13 @@
 #include "media/ImageCache.h"
 #include "media/ImageUtils.h"
 #include "scrapers/ScraperInfos.h"
+#include "scrapers/image/FanartTv.h"
+#include "scrapers/tv_show/custom/CustomTvScraper.h"
 #include "ui/UiUtils.h"
 #include "ui/image/ImageDialog.h"
 #include "ui/main/MainWindow.h"
 #include "ui/notifications/NotificationBox.h"
+#include "ui/tv_show/TvShowCommonWidgets.h"
 #include "ui/tv_show/TvShowSearch.h"
 #include "ui/tv_show/TvTunesDialog.h"
 
@@ -470,16 +473,19 @@ void TvShowWidgetTvShow::onSaveInformation()
 
     onSetEnabled(false);
     m_savingWidget->show();
-    if (m_show->saveData(Manager::instance()->mediaCenterInterfaceTvShow())) {
+    const bool saved = m_show->saveData(Manager::instance()->mediaCenterInterfaceTvShow());
+    if (saved) {
         m_show->loadData(Manager::instance()->mediaCenterInterfaceTvShow(), true);
         updateTvShowInfo();
-        NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_show->title()));
-    } else {
-        NotificationBox::instance()->showError(tr("Could not save TV show metadata."));
     }
     m_savingWidget->hide();
     onSetEnabled(true);
     ui->buttonRevert->setVisible(m_show->hasChanged());
+    if (saved) {
+        NotificationBox::instance()->showSuccess(tr("<b>\"%1\"</b> Saved").arg(m_show->title()));
+    } else {
+        NotificationBox::instance()->showError(tr("Could not save TV show \"%1\".").arg(m_show->title()));
+    }
 }
 
 /**
@@ -507,7 +513,7 @@ void TvShowWidgetTvShow::onStartScraperSearch()
     // but we can't pass "nullptr", because otherwise there won't be a modal.
     auto* searchWidget = new TvShowSearch(MainWindow::instance());
     searchWidget->setSearchType(TvShowType::TvShow);
-    searchWidget->execWithSearch(m_show->title());
+    searchWidget->execWithSearch(m_show->title(), m_show->tmdbId());
 
     const int result = searchWidget->result();
     const mediaelch::scraper::ShowIdentifier identifier(searchWidget->showIdentifier());
@@ -521,6 +527,16 @@ void TvShowWidgetTvShow::onStartScraperSearch()
     searchWidget->deleteLater();
 
     if (result == QDialog::Accepted) {
+        const bool customScraper = dynamic_cast<scraper::CustomTvScraper*>(scraper) != nullptr;
+        const auto sources = Settings::instance()->customTvScraperShow();
+        m_show->setProperty("preferFanartPoster",
+            customScraper && sources.value(ShowScraperInfo::Poster) == scraper::FanartTv::ID);
+        m_show->setProperty("preferFanartBackdrop",
+            customScraper && sources.value(ShowScraperInfo::Fanart) == scraper::FanartTv::ID);
+        m_show->setProperty("preferFanartBanner",
+            customScraper && sources.value(ShowScraperInfo::Banner) == scraper::FanartTv::ID);
+        m_show->setProperty("preferFanartSeasonPoster",
+            customScraper && sources.value(ShowScraperInfo::SeasonPoster) == scraper::FanartTv::ID);
         const int boxId = NotificationBox::instance()->addProgressBar(tr("Please wait while your TV show is scraped"));
         m_show->setProperty("progressBarId", boxId);
         onSetEnabled(false);
@@ -533,33 +549,40 @@ void TvShowWidgetTvShow::onStartScraperSearch()
     }
 }
 
-void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, Locale locale)
+void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, Locale locale, bool success)
 {
+    if (!success) {
+        NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
+        NotificationBox::instance()->showError(tr("Could not scrape TV show \"%1\".").arg(show->title()));
+        if (show == m_show) {
+            onSetEnabled(true);
+            emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
+            emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
+        }
+        return;
+    }
     if (show->showMissingEpisodes()) {
         show->clearMissingEpisodes();
         show->fillMissingEpisodes();
     }
 
-    QSet<ImageType> types{
-        ImageType::TvShowClearArt,
-        ImageType::TvShowLogos,
-        ImageType::TvShowCharacterArt,
-        ImageType::TvShowThumb,
-        ImageType::TvShowSeasonThumb,
-    };
+    const QSet<ImageType> types = TvShowCommonWidgets::fanartImageTypes(details);
+    m_pendingArtworkShows.insert(show);
 
-    if (show->tvdbId().isValid() && !types.isEmpty() && details.contains(ShowScraperInfo::ExtraArts)) {
-        Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, locale);
+    if (show->tvdbId().isValid() && !types.isEmpty()) {
         connect(Manager::instance()->fanartTv(),
             &mediaelch::scraper::ImageProvider::sigTvShowImagesLoaded,
             this,
             &TvShowWidgetTvShow::onLoadDone,
             Qt::UniqueConnection);
+        Manager::instance()->fanartTv()->tvShowImages(show, show->tvdbId(), types, locale);
     } else {
+        if (!types.isEmpty() && !show->tvdbId().isValid()) {
+            qCWarning(generic) << "[TvShowWidgetTvShow] Cannot load Fanart.tv images without a TVDB ID";
+        }
         QMap<ImageType, QVector<Poster>> map;
         onLoadDone(show, map);
     }
-    NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
 }
 
 /**
@@ -568,8 +591,12 @@ void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> deta
  */
 void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster>> posters)
 {
+    if (!m_pendingArtworkShows.remove(show)) {
+        return;
+    }
     if (m_show == nullptr) {
         qCDebug(generic) << "My show is invalid";
+        NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
         return;
     }
 
@@ -579,12 +606,19 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
         qCDebug(generic) << "Show has changed";
     }
 
+    connect(m_imageDownloadManager,
+        &DownloadManager::allTvShowDownloadsFinished,
+        this,
+        &TvShowWidgetTvShow::onDownloadsFinished,
+        static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     int downloadsSize = 0;
-    if (!show->posters().isEmpty() && show->infosToLoad().contains(ShowScraperInfo::Poster)) {
+    const QUrl posterUrl = TvShowCommonWidgets::preferredImage(
+        show->posters(), posters.value(ImageType::TvShowPoster), show->property("preferFanartPoster").toBool());
+    if (!posterUrl.isEmpty() && show->infosToLoad().contains(ShowScraperInfo::Poster)) {
         emit sigSetActionSaveEnabled(false, MainWidgets::TvShows);
         DownloadManagerElement d;
         d.imageType = ImageType::TvShowPoster;
-        d.url = show->posters().at(0).originalUrl;
+        d.url = posterUrl;
         d.show = show;
         m_imageDownloadManager->addDownload(d);
         downloadsSize++;
@@ -593,11 +627,13 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
         }
     }
 
-    if (!show->backdrops().isEmpty() && show->infosToLoad().contains(ShowScraperInfo::Fanart)) {
+    const QUrl backdropUrl = TvShowCommonWidgets::preferredImage(
+        show->backdrops(), posters.value(ImageType::TvShowBackdrop), show->property("preferFanartBackdrop").toBool());
+    if (!backdropUrl.isEmpty() && show->infosToLoad().contains(ShowScraperInfo::Fanart)) {
         emit sigSetActionSaveEnabled(false, MainWidgets::TvShows);
         DownloadManagerElement d;
         d.imageType = ImageType::TvShowBackdrop;
-        d.url = show->backdrops().at(0).originalUrl;
+        d.url = backdropUrl;
         d.show = show;
         m_imageDownloadManager->addDownload(d);
         downloadsSize++;
@@ -606,11 +642,14 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
         }
     }
 
-    if (!show->banners().isEmpty() && show->infosToLoad().contains(ShowScraperInfo::Banner)) {
+    const auto fanartBanners = posters.value(ImageType::TvShowBanner);
+    const QUrl bannerUrl = TvShowCommonWidgets::preferredImage(
+        show->banners(), fanartBanners, show->property("preferFanartBanner").toBool());
+    if (show->infosToLoad().contains(ShowScraperInfo::Banner) && !bannerUrl.isEmpty()) {
         emit sigSetActionSaveEnabled(false, MainWidgets::TvShows);
         DownloadManagerElement d;
         d.imageType = ImageType::TvShowBanner;
-        d.url = show->banners().at(0).originalUrl;
+        d.url = bannerUrl;
         d.show = show;
         m_imageDownloadManager->addDownload(d);
         downloadsSize++;
@@ -700,11 +739,15 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
     }
 
     for (SeasonNumber season : show->seasons()) {
-        if (!show->seasonPosters(season).isEmpty() && show->infosToLoad().contains(ShowScraperInfo::SeasonPoster)) {
+        const QUrl seasonPoster = TvShowCommonWidgets::preferredImage(show->seasonPosters(season),
+            posters.value(ImageType::TvShowSeasonPoster),
+            show->property("preferFanartSeasonPoster").toBool(),
+            season);
+        if (!seasonPoster.isEmpty() && show->infosToLoad().contains(ShowScraperInfo::SeasonPoster)) {
             emit sigSetActionSaveEnabled(false, MainWidgets::TvShows);
             DownloadManagerElement d;
             d.imageType = ImageType::TvShowSeasonPoster;
-            d.url = show->seasonPosters(season).at(0).originalUrl;
+            d.url = seasonPoster;
             d.season = season;
             d.show = show;
             m_imageDownloadManager->addDownload(d);
@@ -733,8 +776,8 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
     }
 
     if (show->episodeInfosToLoad().contains(EpisodeScraperInfo::Thumbnail)) {
-        for (TvShowEpisode* episode : show->episodes()) {
-            if (episode->thumbnail().isEmpty() || !episode->hasChanged()) {
+        for (TvShowEpisode* episode : show->scrapedEpisodes()) {
+            if (episode->thumbnail().isEmpty()) {
                 continue;
             }
             DownloadManagerElement d;
@@ -742,6 +785,7 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
             d.url = episode->thumbnail();
             d.episode = episode;
             d.show = show;
+            d.directDownload = true;
             m_imageDownloadManager->addDownload(d);
             downloadsSize++;
         }
@@ -749,10 +793,7 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
 
     if (show->episodeInfosToLoad().contains(EpisodeScraperInfo::Actors)
         && Settings::instance()->downloadActorImages()) {
-        for (TvShowEpisode* episode : show->episodes()) {
-            if (!episode->hasChanged()) {
-                continue;
-            }
+        for (TvShowEpisode* episode : show->scrapedEpisodes()) {
             for (Actor* actor : episode->actors()) {
                 if (actor->thumb.isEmpty()) {
                     continue;
@@ -772,16 +813,12 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
 
     if (downloadsSize > 0) {
         emit sigDownloadsStarted(tr("Downloading images..."), Constants::TvShowProgressMessageId + show->showId());
-        connect(m_imageDownloadManager,
-            &DownloadManager::allTvShowDownloadsFinished,
-            this,
-            &TvShowWidgetTvShow::onDownloadsFinished,
-            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     } else if (show == m_show) {
         onSetEnabled(true);
         emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
         emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
     }
+    NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
     ui->buttonRevert->setVisible(true);
 }
 
@@ -791,6 +828,23 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
  */
 void TvShowWidgetTvShow::onPosterDownloadFinished(DownloadManagerElement elem)
 {
+    if (elem.data.isEmpty()) {
+        qCWarning(generic) << "[TvShowWidget] Image download returned no data:" << elem.url;
+        if (elem.show == m_show && m_show != nullptr) {
+            for (ClosableImage* image : ui->artStackedWidget->findChildren<ClosableImage*>()) {
+                if (image->imageType() == elem.imageType) {
+                    image->clear();
+                    updateImages({elem.imageType});
+                    break;
+                }
+            }
+        }
+        if (m_imageDownloadManager->downloadsLeftForShow(m_show) == 0) {
+            ui->fanarts->setLoading(false);
+            emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
+        }
+        return;
+    }
     if (TvShow::seasonImageTypes().contains(elem.imageType)) {
         if (elem.imageType == ImageType::TvShowSeasonBackdrop) {
             mediaelch::resizeBackdrop(elem.data);
@@ -798,6 +852,10 @@ void TvShowWidgetTvShow::onPosterDownloadFinished(DownloadManagerElement elem)
         Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
             Manager::instance()->mediaCenterInterface()->imageFileName(elem.show, elem.imageType, elem.season)));
         elem.show->setSeasonImage(elem.season, elem.imageType, elem.data);
+    } else if (elem.imageType == ImageType::TvShowEpisodeThumb && elem.episode != nullptr) {
+        Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
+            Manager::instance()->mediaCenterInterface()->imageFileName(elem.episode, elem.imageType)));
+        elem.episode->setThumbnailImage(elem.data);
     } else if (elem.imageType == ImageType::TvShowExtraFanart) {
         mediaelch::resizeBackdrop(elem.data);
         elem.show->addExtraFanart(elem.data);

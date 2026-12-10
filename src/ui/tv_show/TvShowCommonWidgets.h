@@ -1,6 +1,7 @@
 #pragma once
 
 #include "globals/Globals.h"
+#include "data/Poster.h"
 #include "scrapers/tv_show/TvScraper.h"
 
 #include <QComboBox>
@@ -10,6 +11,13 @@
 class TvShowCommonWidgets
 {
 public:
+    /// \brief Returns the Fanart.tv image types requested by the selected show details.
+    static QSet<ImageType> fanartImageTypes(const QSet<ShowScraperInfo>& details);
+    static QUrl preferredImage(const QVector<Poster>& scraperImages,
+        const QVector<Poster>& fanartImages,
+        bool preferFanart,
+        SeasonNumber season = SeasonNumber::NoSeason);
+
     /// \brief Enables/disables the episode/show info boxes
     /// \details Does so to reflect what the given scraper supports and what the user saved.
     static void toggleInfoBoxesForScraper(const mediaelch::scraper::TvScraper& scraper,

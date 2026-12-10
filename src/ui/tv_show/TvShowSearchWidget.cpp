@@ -3,7 +3,9 @@
 
 #include "globals/Manager.h"
 #include "log/Log.h"
+#include "scrapers/tv_show/custom/CustomTvScraper.h"
 #include "scrapers/tv_show/thetvdb/TheTvDb.h"
+#include "scrapers/tv_show/tmdb/TmdbTv.h"
 #include "settings/Settings.h"
 #include "ui/small_widgets/MyCheckBox.h"
 #include "ui/tv_show/TvShowCommonWidgets.h"
@@ -34,6 +36,7 @@ TvShowSearchWidget::TvShowSearchWidget(QWidget* parent) : QWidget{parent}, ui(ne
     connect(ui->comboScraper,     indexChanged,                      this, &TvShowSearchWidget::onScraperChanged,  Qt::QueuedConnection);
     connect(ui->comboLanguage,    &LanguageCombo::languageChanged,   this, &TvShowSearchWidget::onLanguageChanged, Qt::QueuedConnection);
     connect(ui->searchString,     &QLineEdit::returnPressed,         this, &TvShowSearchWidget::initializeAndStartSearch);
+    connect(ui->searchString,     &QLineEdit::textEdited,             this, [this]() { m_searchQueryEdited = true; });
     connect(ui->results,          &QTableWidget::itemDoubleClicked,  this, &TvShowSearchWidget::onResultDoubleClicked);
     connect(ui->results,          &QTableWidget::currentItemChanged, this, &TvShowSearchWidget::onResultChanged);
     connect(ui->comboUpdate,      indexChanged,                      this, &TvShowSearchWidget::onUpdateTypeChanged);
@@ -99,12 +102,14 @@ TvShowSearchWidget::~TvShowSearchWidget()
     delete ui;
 }
 
-void TvShowSearchWidget::search(QString searchString)
+void TvShowSearchWidget::search(QString searchString, TmdbId tmdbId)
 {
     // Most scrapers do not support a year, so we remove it.
     // Users can still re-add it, though.
     searchString = searchString.replace(".", " ").trimmed();
     searchString = ShowSearchJob::extractTitleAndYear(searchString).first;
+    m_searchTmdbId = tmdbId;
+    m_searchQueryEdited = false;
     ui->searchString->setText(searchString);
 
     initializeAndStartSearch();
@@ -150,10 +155,17 @@ void TvShowSearchWidget::startSearch()
         return;
     }
 
-    qCInfo(generic) << "[TvShowSearch] Start search for:" << ui->searchString->text();
+    QString query = ui->searchString->text().trimmed();
+    const bool usesTmdbId = m_currentScraper->meta().identifier == TmdbTv::ID
+                            || dynamic_cast<CustomTvScraper*>(m_currentScraper) != nullptr;
+    if (!m_searchQueryEdited && usesTmdbId && m_searchTmdbId.isValid()) {
+        query = m_searchTmdbId.withPrefix();
+    }
+
+    qCInfo(generic) << "[TvShowSearch] Start search for:" << query;
 
     ShowSearchJob::Config config{
-        ui->searchString->text().trimmed(),
+        query,
         m_currentLanguage,
         Settings::instance()->showAdultScrapers(),
     };

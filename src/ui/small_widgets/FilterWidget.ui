@@ -13,6 +13,9 @@
   <layout class="QHBoxLayout" name="horizontalLayout" stretch="1">
    <item>
     <widget class="MyLineEdit" name="lineEdit">
+     <property name="toolTip">
+      <string>Type at least two characters to find a filter. Press Enter to add the selected suggestion, or press Enter without a selection to filter by title.</string>
+     </property>
      <property name="placeholderText">
       <string>Filter</string>
      </property>

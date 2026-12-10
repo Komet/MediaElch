@@ -23,6 +23,7 @@ private:
 private:
     OmdbApi& m_api;
     QSet<SeasonNumber> m_seasonsLeft;
+    int m_episodeLoadsLeft = 0;
 };
 
 } // namespace scraper

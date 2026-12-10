@@ -125,8 +125,6 @@ void TvShow::clear(QSet<ShowScraperInfo> infos)
     if (infos.contains(ShowScraperInfo::ExtraArts)) {
         m_images.insert(ImageType::TvShowLogos, QByteArray());
         m_hasImageChanged.insert(ImageType::TvShowLogos, false);
-        m_images.insert(ImageType::TvShowThumb, QByteArray());
-        m_hasImageChanged.insert(ImageType::TvShowThumb, false);
         m_images.insert(ImageType::TvShowClearArt, QByteArray());
         m_hasImageChanged.insert(ImageType::TvShowClearArt, false);
         m_images.insert(ImageType::TvShowCharacterArt, QByteArray());
@@ -134,6 +132,10 @@ void TvShow::clear(QSet<ShowScraperInfo> infos)
         m_imagesToRemove.remove(ImageType::TvShowLogos);
         m_imagesToRemove.remove(ImageType::TvShowClearArt);
         m_imagesToRemove.remove(ImageType::TvShowCharacterArt);
+    }
+    if (infos.contains(ShowScraperInfo::Thumb)) {
+        m_images.insert(ImageType::TvShowThumb, QByteArray());
+        m_hasImageChanged.insert(ImageType::TvShowThumb, false);
         m_imagesToRemove.remove(ImageType::TvShowThumb);
     }
     if (infos.contains(ShowScraperInfo::ExtraFanarts)) {
@@ -258,13 +260,13 @@ bool TvShow::loadData(MediaCenterInterface* mediaCenterInterface, bool reloadFro
     }
     m_infoLoaded = infoLoaded;
     m_infoFromNfoLoaded = infoLoaded && reloadFromNfo;
-    setChanged(false);
 
     m_hasImage.clear();
     m_hasImage.insert(ImageType::TvShowExtraFanart, !mediaCenterInterface->extraFanartNames(this).isEmpty());
     for (const auto imageType : TvShow::imageTypes()) {
         m_hasImage.insert(imageType, !mediaCenterInterface->imageFileName(this, imageType).isEmpty());
     }
+    setChanged(false);
 
     return infoLoaded;
 }
@@ -282,6 +284,11 @@ bool TvShow::saveData(MediaCenterInterface* mediaCenterInterface)
     }
 
     if (saved) {
+        for (const auto imageType : imageTypes()) {
+            m_hasImage.insert(imageType, !mediaCenterInterface->imageFileName(this, imageType).isEmpty());
+        }
+        m_hasImage.insert(ImageType::TvShowExtraFanart, !mediaCenterInterface->extraFanartNames(this).isEmpty());
+        m_imagesToRemove.clear();
         setSyncNeeded(true);
         setChanged(false);
         clearImages();
@@ -301,8 +308,9 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
     using namespace mediaelch;
 
     // TODO: Remove in future versions.
-    m_infosToLoad = showDetails;
-    m_episodeInfosToLoad = episodeDetails;
+    m_infosToLoad = isShowUpdateType(updateType) ? showDetails : QSet<ShowScraperInfo>{};
+    m_episodeInfosToLoad = isEpisodeUpdateType(updateType) ? episodeDetails : QSet<EpisodeScraperInfo>{};
+    m_scrapedEpisodeIds.clear();
 
     /// Set of seasons that this TV show has. We do not need to load all seasons.
     QSet<SeasonNumber> seasons;
@@ -313,9 +321,9 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
     scraper::ShowScrapeJob::Config showScrapeConfig{id, locale, showDetails};
     scraper::SeasonScrapeJob::Config seasonScrapeConfig{id, locale, seasons, order, episodeDetails};
 
-    const auto loadEpisodes = [this, updateType, scraper, seasonScrapeConfig, showDetails]() {
+    const auto loadEpisodes = [this, updateType, scraper, seasonScrapeConfig]() {
         const bool loadNew = isNewEpisodeUpdateType(updateType);
-        const auto onSeasonsDone = [this, loadNew, showDetails](scraper::SeasonScrapeJob* job) {
+        const auto onSeasonsDone = [this, loadNew](scraper::SeasonScrapeJob* job) {
             const auto& scrapedEpisodes = job->episodes();
 
             for (TvShowEpisode* episode : scrapedEpisodes) {
@@ -329,7 +337,20 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
                 episode->setCertification(certification);
             }
 
-            clearEpisodes(job->config().details, loadNew);
+            if (job->hasError()) {
+                qCWarning(generic) << "[TvShow] Error loading episodes:" << job->errorString()
+                                   << job->errorText();
+                emit sigLoaded(this, {}, job->config().locale, false);
+                job->deleteLater();
+                return;
+            }
+            for (TvShowEpisode* episode : asConst(m_episodes)) {
+                if (!episode->isDummy()
+                    && scrapedEpisodes.value({episode->seasonNumber(), episode->episodeNumber()}) != nullptr
+                    && (!loadNew || !episode->infoLoaded())) {
+                    m_scrapedEpisodeIds.insert({episode->seasonNumber(), episode->episodeNumber()});
+                }
+            }
             scraper::copyDetailsToShowEpisodes(*this, scrapedEpisodes, loadNew, job->config().details);
 
             // Update the TV show's episodes in the database after new details have been merged.
@@ -338,12 +359,12 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
             if (!persistence.replaceEpisodeList(showsSettingsId, m_episodes)) {
                 qCWarning(generic) << "[Database] Could not refresh the cached episode list";
             }
-            for (TvShowEpisode* episode : asConst(m_episodes)) {
+            for (TvShowEpisode* episode : this->scrapedEpisodes()) {
                 episode->setChanged(true);
             }
 
             setChanged(true);
-            emit sigLoaded(this, showDetails, job->config().locale);
+            emit sigLoaded(this, m_infosToLoad, job->config().locale, true);
             job->deleteLater();
         };
         auto* scrapeJob = scraper->loadSeasons(seasonScrapeConfig);
@@ -352,7 +373,19 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
     };
 
     const auto onShowLoaded = [this, updateType, loadEpisodes](scraper::ShowScrapeJob* job) {
-        clear(job->config().details);
+        if (job->hasError()) {
+            qCWarning(generic) << "[TvShow] Error loading show:" << job->errorString() << job->errorText();
+            emit sigLoaded(this, {}, job->config().locale, false);
+            job->deleteLater();
+            return;
+        }
+        auto details = job->config().details;
+        if (details.contains(ShowScraperInfo::Title) && job->tvShow().title().isEmpty()) {
+            qCWarning(generic) << "[TvShow] Scraper returned an empty title; retaining existing title for" << dir()
+                               << job->errorString();
+            details.remove(ShowScraperInfo::Title);
+        }
+        clear(details);
 
         // Map according to advanced settings
         const QStringList genres = helper::mapGenre(job->tvShow().genres());
@@ -363,12 +396,12 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
         job->tvShow().setNetworks(networks);
         job->tvShow().setCertification(certification);
 
-        scraper::copyDetailsToShow(*this, job->tvShow(), job->config().details);
+        scraper::copyDetailsToShow(*this, job->tvShow(), details);
+        setChanged(true);
         if (isEpisodeUpdateType(updateType)) {
             loadEpisodes();
         } else {
-            setChanged(true);
-            emit sigLoaded(this, job->config().details, job->config().locale);
+            emit sigLoaded(this, details, job->config().locale, true);
         }
         job->deleteLater();
     };
@@ -383,6 +416,17 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
         // Only update episodes
         loadEpisodes();
     }
+}
+
+QSet<TvShowEpisode*> TvShow::scrapedEpisodes() const
+{
+    QSet<TvShowEpisode*> result;
+    for (TvShowEpisode* episode : m_episodes) {
+        if (!episode->isDummy() && m_scrapedEpisodeIds.contains({episode->seasonNumber(), episode->episodeNumber()})) {
+            result.insert(episode);
+        }
+    }
+    return result;
 }
 
 /**
@@ -1413,6 +1457,15 @@ void TvShow::setTop250(int top250)
 
 bool TvShow::hasImage(ImageType type)
 {
+    if (m_hasImageChanged.value(type, false)) {
+        return !m_images.value(type).isEmpty();
+    }
+    if (m_imagesToRemove.contains(type)) {
+        return false;
+    }
+    if (type == ImageType::TvShowExtraFanart && !m_extraFanartImagesToAdd.isEmpty()) {
+        return true;
+    }
     return m_hasImage.value(type, false);
 }
 

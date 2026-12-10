@@ -46,7 +46,7 @@ private slots:
     void onImageDropped(ImageType imageType, QUrl imageUrl);
     void onPosterDownloadFinished(DownloadManagerElement elem);
     void onAllPosterDownloadFinished();
-    void onLoadDone(QSet<EpisodeScraperInfo> details);
+    void onLoadDone(TvShowEpisode* episode, QSet<EpisodeScraperInfo> details);
     void onRevertChanges();
     void onCaptureImage(ImageType type);
 

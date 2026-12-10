@@ -1053,13 +1053,6 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
     }
 
     const QByteArray xmlContent = getEpisodeXml(episodes);
-    for (TvShowEpisode* subEpisode : episodes) {
-        subEpisode->setNfoContent(xmlContent);
-        subEpisode->setSyncNeeded(true);
-        subEpisode->setChanged(false);
-        m_persistence.tvShows.update(subEpisode);
-    }
-
     QFileInfo fi(episode->files().first().toString());
     for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowEpisodeNfo)) {
         QString saveFileName =
@@ -1069,13 +1062,15 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
         if (!saveFileDir.exists()) {
             saveFileDir.mkpath(".");
         }
-        QFile file(saveFilePath);
+        QSaveFile file(saveFilePath);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             qCCritical(generic) << "[KodiXml] NFO file could not be opened for writing" << saveFileName;
             return false;
         }
-        file.write(xmlContent);
-        file.close();
+        if (file.write(xmlContent) != xmlContent.size() || !file.commit()) {
+            qCCritical(generic) << "[KodiXml] NFO file could not be saved" << saveFilePath << file.errorString();
+            return false;
+        }
     }
 
     fi.setFile(episode->files().first().toString());
@@ -1083,14 +1078,23 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
         if (helper::isBluRay(episode->files().at(0)) || helper::isDvd(episode->files().first())) {
             QDir dir = fi.dir();
             dir.cdUp();
-            saveFile(dir.absolutePath() + "/thumb.jpg", episode->thumbnailImage());
+            if (!saveFile(dir.absolutePath() + "/thumb.jpg", episode->thumbnailImage())) {
+                qCCritical(generic) << "[KodiXml] Could not save episode thumbnail in" << dir.absolutePath();
+                return false;
+            }
         } else if (helper::isDvd(episode->files().first(), true)) {
-            saveFile(fi.dir().absolutePath() + "/thumb.jpg", episode->thumbnailImage());
+            if (!saveFile(fi.dir().absolutePath() + "/thumb.jpg", episode->thumbnailImage())) {
+                qCCritical(generic) << "[KodiXml] Could not save episode thumbnail in" << fi.absolutePath();
+                return false;
+            }
         } else {
             for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowEpisodeThumb)) {
                 QString saveFileName =
                     dataFile.saveFileName(fi.fileName(), SeasonNumber::NoSeason, episode->files().count() > 1);
-                saveFile(fi.absolutePath() + "/" + saveFileName, episode->thumbnailImage());
+                if (!saveFile(fi.absolutePath() + "/" + saveFileName, episode->thumbnailImage())) {
+                    qCCritical(generic) << "[KodiXml] Could not save episode thumbnail" << saveFileName;
+                    return false;
+                }
             }
         }
     }
@@ -1100,14 +1104,26 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
         if (helper::isBluRay(episode->files().first()) || helper::isDvd(episode->files().at(0))) {
             QDir dir = fi.dir();
             dir.cdUp();
-            QFile(dir.absolutePath() + "/thumb.jpg").remove();
+            QFile thumbnail(dir.absolutePath() + "/thumb.jpg");
+            if (thumbnail.exists() && !thumbnail.remove()) {
+                qCCritical(generic) << "[KodiXml] Could not remove episode thumbnail" << thumbnail.fileName();
+                return false;
+            }
         } else if (helper::isDvd(episode->files().first(), true)) {
-            QFile(fi.dir().absolutePath() + "/thumb.jpg").remove();
+            QFile thumbnail(fi.dir().absolutePath() + "/thumb.jpg");
+            if (thumbnail.exists() && !thumbnail.remove()) {
+                qCCritical(generic) << "[KodiXml] Could not remove episode thumbnail" << thumbnail.fileName();
+                return false;
+            }
         } else {
             for (DataFile dataFile : m_settings.dataFiles(DataFileType::TvShowEpisodeThumb)) {
                 QString saveFileName =
                     dataFile.saveFileName(fi.fileName(), SeasonNumber::NoSeason, episode->files().count() > 1);
-                QFile(fi.absolutePath() + "/" + saveFileName).remove();
+                QFile thumbnail(fi.absolutePath() + "/" + saveFileName);
+                if (thumbnail.exists() && !thumbnail.remove()) {
+                    qCCritical(generic) << "[KodiXml] Could not remove episode thumbnail" << thumbnail.fileName();
+                    return false;
+                }
             }
         }
     }
@@ -1119,10 +1135,35 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
             dir.mkdir(fi.absolutePath() + "/" + ".actors");
             QString actorName = actor->name;
             actorName = actorName.replace(" ", "_");
-            saveFile(fi.absolutePath() + "/" + ".actors" + "/" + actorName + ".jpg", actor->image);
+            if (!saveFile(fi.absolutePath() + "/.actors/" + actorName + ".jpg", actor->image)) {
+                qCCritical(generic) << "[KodiXml] Could not save episode actor image" << actorName;
+                return false;
+            }
         }
     }
 
+    for (TvShowEpisode* subEpisode : episodes) {
+        subEpisode->setNfoContent(xmlContent);
+        if (subEpisode == episode) {
+            subEpisode->clearImages();
+        }
+        subEpisode->setSyncNeeded(true);
+        bool pendingArtwork = subEpisode != episode
+                              && (subEpisode->thumbnailImageChanged()
+                                  || subEpisode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
+        if (subEpisode != episode) {
+            for (const Actor* actor : subEpisode->actors()) {
+                if (!actor->image.isNull()) {
+                    pendingArtwork = true;
+                    break;
+                }
+            }
+        }
+        if (!pendingArtwork) {
+            subEpisode->setChanged(false);
+        }
+        m_persistence.tvShows.update(subEpisode);
+    }
     return true;
 }
 

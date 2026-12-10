@@ -423,7 +423,7 @@ void checkFailedSaveRecovery(MainWindow& window,
     QLineEdit& title,
     QAbstractButton& revert,
     QAbstractButton& save,
-    const QString& error = "Could not save movie metadata.")
+    const QString& error = "Could not save movie \"Updated Feature\".")
 {
     const auto sidecar = library.filePath("Bravo/Bravo.nfo");
     const auto backup = library.filePath("Bravo/original.nfo.backup");
@@ -493,7 +493,7 @@ void checkMovieWorkflow(MainWindow& window, const QDir& library, Workflow mode)
             save = test::requireChild<QAbstractButton>(window, "btnSaveAll");
         }
         REQUIRE(save->isEnabled());
-        checkFailedSaveRecovery(window, library, *title, *revert, *save, "Could not save metadata for some movies.");
+        checkFailedSaveRecovery(window, library, *title, *revert, *save, "1 movie(s) could not be saved.");
         CHECK(nfoTitle(readFile(library.filePath("Alpha/Alpha.nfo"))) == "Updated Alpha");
         CHECK(nfoTitle(readFile(library.filePath("Bravo/Bravo.nfo"))) == savedTitle);
         return;

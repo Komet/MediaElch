@@ -67,8 +67,7 @@
    <item>
     <widget class="MyLineEdit" name="searchString">
      <property name="toolTip">
-      <string>When using IMDb you can also use the IMDb id as search query.
-If you want to search by an TMDb id please prefix it with &quot;id&quot;.</string>
+      <string>Search by title. When using IMDb, you can also enter an IMDb ID (tt...). For TMDB, prefix the ID with &quot;id&quot; (for example, id195927). Press Enter to search with the selected scraper.</string>
      </property>
     </widget>
    </item>
