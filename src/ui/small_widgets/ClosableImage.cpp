@@ -214,9 +214,10 @@ void ClosableImage::setImageFromPath(const mediaelch::FilePath& image)
 
 void ClosableImage::onAsyncImageLoaded()
 {
-    // TODO: Handle the case that m_imageFromPath was changed before the signal was emitted.
-    //       Can that happen? Should only happen for queued events, as otherwise the object was deleted.
-    MediaElch_Expects(m_imageFromPath != nullptr);
+    // Ignore stale callbacks after clearing or replacing the requested image.
+    if (m_imageFromPath == nullptr || sender() != m_imageFromPath.get()) {
+        return;
+    }
     setLoading(false);
     QSize size = m_imageFromPath->image().size();
     updateSize(size.width(), size.height());

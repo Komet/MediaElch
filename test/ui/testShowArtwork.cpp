@@ -1,17 +1,21 @@
 #include "test/test_helpers.h"
 
 #include "globals/Manager.h"
+#include "ui/small_widgets/ClosableImage.h"
 #include "ui/tv_show/TvShowWidgetTvShow.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QNetworkProxy>
 #include <QProcess>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTest>
+#include <QThreadPool>
 
 namespace {
 
@@ -137,7 +141,9 @@ TEST_CASE("Show and season artwork saves preserve unrelated images and failed ed
         "editor preserves artwork after failed save",
         "replacement cancels pending deletion",
         "failed deletion can be retried",
-        "removing artwork after a failed save");
+        "removing artwork after a failed save",
+        "image callbacks after clearing are ignored",
+        "image replacement keeps the latest request");
     CAPTURE(section);
 
     QTemporaryDir profile;
@@ -172,6 +178,60 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
 {
     configureProfile();
     ArtworkFixture fixture;
+
+    SECTION("image callbacks after clearing are ignored")
+    {
+        ClosableImage image;
+        image.setImageFromPath(mediaelch::FilePath(fixture.path("poster.jpg")));
+        REQUIRE(QMetaObject::invokeMethod(&image, "onAsyncImageLoaded", Qt::QueuedConnection));
+
+        image.clear();
+        QCoreApplication::sendPostedEvents(&image);
+
+        CHECK(image.movie() == nullptr);
+        CHECK(image.image().isEmpty());
+        REQUIRE(QThreadPool::globalInstance()->waitForDone(5000));
+    }
+
+    SECTION("image replacement keeps the latest request")
+    {
+        QImage wide(64, 16, QImage::Format_RGB32);
+        wide.fill(Qt::red);
+        QImage tall(16, 64, QImage::Format_RGB32);
+        tall.fill(Qt::blue);
+        REQUIRE(wide.save(fixture.path("wide.png")));
+        REQUIRE(tall.save(fixture.path("tall.png")));
+        ClosableImage image;
+        image.setImageFromPath(mediaelch::FilePath(fixture.path("wide.png")));
+        REQUIRE(QMetaObject::invokeMethod(&image, "onAsyncImageLoaded", Qt::QueuedConnection));
+
+        image.setImageFromPath(mediaelch::FilePath(fixture.path("tall.png")));
+        QCoreApplication::sendPostedEvents(&image);
+
+        CHECK(image.movie() != nullptr);
+        QElapsedTimer timer;
+        timer.start();
+        while (image.movie() != nullptr && timer.elapsed() < 5000) {
+            QTest::qWait(10);
+        }
+
+        REQUIRE(image.movie() == nullptr);
+        CHECK(image.height() > image.width());
+
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        REQUIRE(buffer.open(QIODevice::WriteOnly));
+        REQUIRE(wide.save(&buffer, "PNG"));
+        image.setImageFromPath(mediaelch::FilePath(fixture.path("tall.png")));
+
+        image.setImage(bytes);
+        REQUIRE(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::processEvents();
+
+        CHECK(image.movie() == nullptr);
+        CHECK(image.image() == bytes);
+        CHECK(image.height() < image.width());
+    }
 
     SECTION("save one season poster")
     {
