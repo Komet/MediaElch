@@ -43,6 +43,30 @@ public:
     }
 };
 
+class EpisodeTestScraper : public mediaelch::scraper::EmptyTv
+{
+public:
+    bool fail = false;
+    QString title;
+
+    mediaelch::scraper::EpisodeScrapeJob* loadEpisode(mediaelch::scraper::EpisodeScrapeJob::Config config) override
+    {
+        class Job : public mediaelch::scraper::EmptyEpisodeScrapeJob
+        {
+        public:
+            Job(Config config, bool failed, QObject* parent) : EmptyEpisodeScrapeJob(std::move(config), parent)
+            {
+                if (failed) {
+                    setScraperError({mediaelch::ScraperError::Type::NetworkError, "Test failure", {}});
+                }
+            }
+        };
+        auto* job = new Job(std::move(config), fail, this);
+        job->episode().setTitle(title);
+        return job;
+    }
+};
+
 } // namespace
 
 TEST_CASE("TvShowModel", "[model][tv_show]")
@@ -102,6 +126,7 @@ TEST_CASE("TvShowModel", "[model][tv_show]")
             {ShowScraperInfo::Title, ShowScraperInfo::Overview, ShowScraperInfo::Genres, ShowScraperInfo::Rating},
             {});
         REQUIRE(loaded.wait(5000));
+        CHECK_FALSE(loaded.first().at(3).toBool());
         CHECK(show.title() == "Existing title");
         CHECK(show.overview() == "Existing overview");
         CHECK(show.genres() == QStringList{"Drama"});
@@ -109,6 +134,38 @@ TEST_CASE("TvShowModel", "[model][tv_show]")
         CHECK(show.ratings().first().rating == 8.0);
         CHECK_FALSE(show.hasChanged());
     }
+
+TEST_CASE("Episode scrape completion preserves failed and empty edits", "[model][tv_show][scrape_failure]")
+{
+    TvShowEpisode episode;
+    episode.setTitle("Original");
+    episode.setThumbnail(QUrl("https://example.test/old.jpg"));
+    episode.setThumbnailImage("unsaved replacement");
+    EpisodeTestScraper scraper;
+    QSet<EpisodeScraperInfo> details{EpisodeScraperInfo::Title};
+    bool success = true;
+    SECTION("failed scraping retains pending thumbnail and reports failure")
+    {
+        scraper.fail = true;
+        success = false;
+        details.insert(EpisodeScraperInfo::Thumbnail);
+    }
+    SECTION("empty title leaves dirty state intact")
+    {
+    }
+    QSignalSpy loaded(&episode, &TvShowEpisode::sigLoaded);
+    episode.scrapeData(&scraper,
+        mediaelch::Locale::English,
+        mediaelch::scraper::ShowIdentifier{},
+        SeasonOrder::Aired,
+        details);
+    REQUIRE(loaded.wait(5000));
+    CHECK(loaded.first().at(1).toBool() == success);
+    CHECK(episode.hasChanged());
+    CHECK(episode.title() == "Original");
+    CHECK(episode.thumbnailImage() == "unsaved replacement");
+    CHECK(episode.thumbnailImageChanged());
+}
 
     TEST_CASE("Removing replacement episode artwork retains the disk deletion request", "[model][tv_show][artwork]")
     {

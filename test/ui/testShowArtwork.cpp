@@ -1,21 +1,36 @@
 #include "test/test_helpers.h"
 
 #include "globals/Manager.h"
+#include "model/TvShowModel.h"
+#include "scrapers/image/FanartTv.h"
+#include "scrapers/tv_show/custom/CustomTvScraper.h"
+#include "scrapers/tv_show/empty/EmptyTvScraper.h"
+#include "scrapers/tv_show/tmdb/TmdbTv.h"
+#include "scrapers/tv_show/tmdb/TmdbTvShowSearchJob.h"
 #include "ui/small_widgets/ClosableImage.h"
+#include "ui/tv_show/TvShowSearchWidget.h"
+#include "ui/tv_show/TvShowMultiScrapeDialog.h"
+#include "ui/tv_show/TvShowWidgetEpisode.h"
+#include "ui/tv_show/search_dialog/TvShowPreviewAdapter.h"
 #include "ui/tv_show/TvShowWidgetTvShow.h"
 
 #include <QBuffer>
+#include <QCheckBox>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QGroupBox>
 #include <QImage>
+#include <QLineEdit>
 #include <QNetworkProxy>
 #include <QProcess>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThreadPool>
+#include <QTimer>
 
 namespace {
 
@@ -133,6 +148,13 @@ struct ArtworkFixture
 TEST_CASE("Show and season artwork saves preserve unrelated images and failed edits", "[ui][artwork][tvshow]")
 {
     const char* section = GENERATE("save one season poster",
+        "failed show scraping does not start image downloads",
+        "partial season scraping preserves absent episodes",
+        "season artwork cache refreshes before model change notifications",
+        "cancelled fanart preview releases its jobs",
+        "saved short TMDB IDs are searched as IDs",
+        "skipped batch entries do not autosave",
+        "episode download keeps its target after selection changes",
         "save show poster",
         "repeat save preserves disk changes",
         "failed artwork write can be retried",
@@ -179,6 +201,217 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
 {
     configureProfile();
     ArtworkFixture fixture;
+
+    SECTION("failed show scraping does not start image downloads")
+    {
+        class FailingScraper : public mediaelch::scraper::EmptyTv
+        {
+        public:
+            mediaelch::scraper::ShowScrapeJob* loadShow(mediaelch::scraper::ShowScrapeJob::Config config) override
+            {
+                class Job : public mediaelch::scraper::EmptyShowScrapeJob
+                {
+                public:
+                    Job(Config config, QObject* parent) : EmptyShowScrapeJob(std::move(config), parent)
+                    {
+                        setScraperError({mediaelch::ScraperError::Type::NetworkError, "Test failure", {}});
+                    }
+                };
+                return new Job(std::move(config), this);
+            }
+        } scraper;
+        TvShowWidgetTvShow editor;
+        editor.setTvShow(&fixture.show);
+        Poster oldPoster;
+        oldPoster.originalUrl = QUrl("https://example.test/old.jpg");
+        fixture.show.setPosters({oldPoster});
+        fixture.show.setImage(ImageType::TvShowPoster, fixture.replacement);
+        editor.onSetEnabled(false);
+        auto* group = editor.findChild<QGroupBox*>("tvShowGroupBox");
+        REQUIRE(group != nullptr);
+        REQUIRE_FALSE(group->isEnabled());
+        QSignalSpy downloads(&editor, &TvShowWidgetTvShow::sigDownloadsStarted);
+        QSignalSpy loaded(&fixture.show, &TvShow::sigLoaded);
+        QObject::connect(&fixture.show, &TvShow::sigLoaded, &editor,
+            [&editor](TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success) {
+                REQUIRE(QMetaObject::invokeMethod(&editor, "onInfoLoadDone", Qt::DirectConnection,
+                    Q_ARG(TvShow*, show), Q_ARG(QSet<ShowScraperInfo>, details),
+                    Q_ARG(mediaelch::Locale, locale), Q_ARG(bool, success)));
+            });
+        fixture.show.scrapeData(&scraper, mediaelch::scraper::ShowIdentifier{}, mediaelch::Locale::English,
+            SeasonOrder::Aired, TvShowUpdateType::Show, {ShowScraperInfo::Poster}, {});
+        REQUIRE(loaded.wait(5000));
+        CHECK(downloads.isEmpty());
+        CHECK(fixture.show.image(ImageType::TvShowPoster) == fixture.replacement);
+        CHECK(fixture.show.hasChanged());
+        CHECK(group->isEnabled());
+    }
+
+    SECTION("partial season scraping preserves absent episodes")
+    {
+        class PartialScraper : public mediaelch::scraper::EmptyTv
+        {
+        public:
+            QUrl thumbnail;
+            mediaelch::scraper::SeasonScrapeJob* loadSeasons(mediaelch::scraper::SeasonScrapeJob::Config config) override
+            {
+                class Job : public mediaelch::scraper::EmptySeasonScrapeJob
+                {
+                public:
+                    Job(Config config, const QUrl& thumbnail, QObject* parent) :
+                        EmptySeasonScrapeJob(std::move(config), parent)
+                    {
+                        auto* episode = new TvShowEpisode({}, this);
+                        episode->setTitle("Fresh title");
+                        episode->setThumbnail(thumbnail);
+                        m_episodes.insert({SeasonNumber(1), EpisodeNumber(1)}, episode);
+                        setScraperError({mediaelch::ScraperError::Type::NetworkError, "Partial failure", {}});
+                    }
+                };
+                return new Job(std::move(config), thumbnail, this);
+            }
+        } scraper;
+        const QString freshPath = fixture.path("fresh.jpg");
+        writeFile(freshPath, fixture.originalFirst);
+        scraper.thumbnail = QUrl::fromLocalFile(freshPath);
+        TvShowWidgetTvShow editor;
+        editor.setTvShow(&fixture.show);
+        Poster stalePoster;
+        stalePoster.originalUrl = QUrl::fromLocalFile(freshPath);
+        fixture.show.setPosters({stalePoster});
+        fixture.show.setImage(ImageType::TvShowPoster, fixture.replacement);
+        QSignalSpy downloads(&editor, &TvShowWidgetTvShow::sigDownloadsStarted);
+        QSignalSpy finished(&editor, &TvShowWidgetTvShow::sigDownloadsFinished);
+        QObject::connect(&fixture.show, &TvShow::sigLoaded, &editor,
+            [&editor](TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success) {
+                REQUIRE(QMetaObject::invokeMethod(&editor, "onInfoLoadDone", Qt::DirectConnection,
+                    Q_ARG(TvShow*, show), Q_ARG(QSet<ShowScraperInfo>, details),
+                    Q_ARG(mediaelch::Locale, locale), Q_ARG(bool, success)));
+            });
+        fixture.first.setEpisode(EpisodeNumber(1));
+        fixture.second.setEpisode(EpisodeNumber(1));
+        fixture.second.setTitle("Pending edit");
+        fixture.second.setThumbnail(QUrl("https://example.test/stale.jpg"));
+        fixture.second.setThumbnailImage(fixture.replacement);
+        QSignalSpy loaded(&fixture.show, &TvShow::sigLoaded);
+        fixture.show.scrapeData(&scraper, mediaelch::scraper::ShowIdentifier{}, mediaelch::Locale::English,
+            SeasonOrder::Aired, TvShowUpdateType::AllEpisodes, {ShowScraperInfo::Poster},
+            {EpisodeScraperInfo::Title, EpisodeScraperInfo::Thumbnail});
+        REQUIRE(loaded.wait(5000));
+        REQUIRE(downloads.count() == 1);
+        if (finished.isEmpty()) {
+            REQUIRE(finished.wait(5000));
+        }
+        CHECK(loaded.first().at(3).toBool());
+        CHECK(fixture.first.title() == "Fresh title");
+        CHECK(fixture.first.thumbnailImage() == fixture.originalFirst);
+        CHECK(fixture.show.image(ImageType::TvShowPoster) == fixture.replacement);
+        CHECK(fixture.show.scrapedEpisodes().contains(&fixture.first));
+        CHECK_FALSE(fixture.show.scrapedEpisodes().contains(&fixture.second));
+        CHECK(fixture.second.title() == "Pending edit");
+        CHECK(fixture.second.thumbnailImage() == fixture.replacement);
+        CHECK(fixture.second.hasChanged());
+    }
+
+    SECTION("season artwork cache refreshes before model change notifications")
+    {
+        TvShowModel model;
+        model.appendShow(&fixture.show);
+        const QModelIndex season = model.index(0, 0, model.index(0, 0));
+        REQUIRE(season.data(TvShowRoles::HasPoster).toBool());
+        REQUIRE(QFile::remove(fixture.path("season01-poster.jpg")));
+        CHECK(season.data(TvShowRoles::HasPoster).toBool());
+        bool observedMissing = false;
+        QObject::connect(&model, &QAbstractItemModel::dataChanged, &model,
+            [&](const QModelIndex&, const QModelIndex&) {
+                observedMissing = !season.data(TvShowRoles::HasPoster).toBool();
+            });
+        fixture.show.setChanged(true);
+        CHECK(observedMissing);
+        CHECK_FALSE(season.data(TvShowRoles::HasPoster).toBool());
+    }
+
+    SECTION("cancelled fanart preview releases its jobs")
+    {
+        Settings::instance()->setCustomTvScraperShow({{ShowScraperInfo::Poster, mediaelch::scraper::FanartTv::ID}});
+        auto* scraper = Manager::instance()->scrapers().tvScraper("custom_tv_scraper");
+        REQUIRE(scraper != nullptr);
+        auto adapter = mediaelch::TvShowPreviewAdapter::createFor(
+            scraper, mediaelch::scraper::ShowIdentifier{}, mediaelch::Locale::English);
+        QPointer<mediaelch::worker::Job> preview = adapter->scrapeJob();
+        QPointer<mediaelch::scraper::ShowScrapeJob> showJob =
+            preview->findChild<mediaelch::scraper::ShowScrapeJob*>();
+        REQUIRE(showJob != nullptr);
+        preview->start();
+        REQUIRE(preview->kill());
+        adapter.reset();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        CHECK(preview == nullptr);
+        CHECK(showJob == nullptr);
+    }
+
+    SECTION("saved short TMDB IDs are searched as IDs")
+    {
+        Settings::instance()->setCurrentTvShowScraper(mediaelch::scraper::TmdbTv::ID);
+        TvShowSearchWidget search;
+        search.search("1899", TmdbId(456));
+        REQUIRE(QMetaObject::invokeMethod(&search, "startSearch", Qt::DirectConnection));
+        auto* scraper = Manager::instance()->scrapers().tvScraper(mediaelch::scraper::TmdbTv::ID);
+        REQUIRE(scraper != nullptr);
+        auto jobs = scraper->findChildren<mediaelch::scraper::TmdbTvShowSearchJob*>();
+        REQUIRE_FALSE(jobs.isEmpty());
+        CHECK(jobs.last()->config().query == "id456");
+
+        auto* input = search.findChild<QLineEdit*>("searchString");
+        REQUIRE(input != nullptr);
+        input->setEnabled(true);
+        input->selectAll();
+        QTest::keyClicks(input, "1899");
+        REQUIRE(QMetaObject::invokeMethod(&search, "startSearch", Qt::DirectConnection));
+        jobs = scraper->findChildren<mediaelch::scraper::TmdbTvShowSearchJob*>();
+        REQUIRE_FALSE(jobs.isEmpty());
+        CHECK(jobs.last()->config().query == "1899");
+    }
+
+    SECTION("skipped batch entries do not autosave")
+    {
+        fixture.show.setImage(ImageType::TvShowPoster, fixture.replacement);
+        TvShowMultiScrapeDialog dialog({&fixture.show}, {});
+        auto* autoSave = dialog.findChild<QCheckBox*>("chkAutoSave");
+        auto* onlyId = dialog.findChild<QCheckBox*>("chkOnlyId");
+        REQUIRE(autoSave != nullptr);
+        REQUIRE(onlyId != nullptr);
+        QTimer::singleShot(0, &dialog, [&]() {
+            autoSave->setChecked(true);
+            onlyId->setChecked(true);
+            REQUIRE(QMetaObject::invokeMethod(&dialog, "onStartScraping", Qt::DirectConnection));
+            dialog.accept();
+        });
+        dialog.exec();
+        CHECK(fixture.show.hasChanged());
+        CHECK(fixture.show.image(ImageType::TvShowPoster) == fixture.replacement);
+        CHECK(readFile(fixture.path("poster.jpg")) == fixture.originalShow);
+    }
+
+    SECTION("episode download keeps its target after selection changes")
+    {
+        const QString path = fixture.path("episode-download.jpg");
+        writeFile(path, fixture.originalFirst);
+        fixture.first.setThumbnail(QUrl::fromLocalFile(path));
+        fixture.second.setThumbnailImage(fixture.replacement);
+        TvShowWidgetEpisode editor;
+        editor.setEpisode(&fixture.second);
+        const QSet<EpisodeScraperInfo> details{EpisodeScraperInfo::Thumbnail};
+        REQUIRE(QMetaObject::invokeMethod(&editor, "onLoadDone", Qt::DirectConnection,
+            Q_ARG(TvShowEpisode*, &fixture.first), Q_ARG(QSet<EpisodeScraperInfo>, details)));
+        QElapsedTimer timer;
+        timer.start();
+        while (fixture.first.thumbnailImage().isEmpty() && timer.elapsed() < 5000) {
+            QTest::qWait(10);
+        }
+        CHECK(fixture.first.thumbnailImage() == fixture.originalFirst);
+        CHECK(fixture.second.thumbnailImage() == fixture.replacement);
+    }
 
     SECTION("image callbacks after clearing are ignored")
     {

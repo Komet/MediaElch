@@ -549,8 +549,18 @@ void TvShowWidgetTvShow::onStartScraperSearch()
     }
 }
 
-void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, Locale locale)
+void TvShowWidgetTvShow::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, Locale locale, bool success)
 {
+    if (!success) {
+        NotificationBox::instance()->hideProgressBar(show->property("progressBarId").toInt());
+        NotificationBox::instance()->showError(tr("Could not scrape TV show \"%1\".").arg(show->title()));
+        if (show == m_show) {
+            onSetEnabled(true);
+            emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
+            emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
+        }
+        return;
+    }
     if (show->showMissingEpisodes()) {
         show->clearMissingEpisodes();
         show->fillMissingEpisodes();
@@ -596,6 +606,11 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
         qCDebug(generic) << "Show has changed";
     }
 
+    connect(m_imageDownloadManager,
+        &DownloadManager::allTvShowDownloadsFinished,
+        this,
+        &TvShowWidgetTvShow::onDownloadsFinished,
+        static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     int downloadsSize = 0;
     const QUrl posterUrl = TvShowCommonWidgets::preferredImage(
         show->posters(), posters.value(ImageType::TvShowPoster), show->property("preferFanartPoster").toBool());
@@ -761,8 +776,8 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
     }
 
     if (show->episodeInfosToLoad().contains(EpisodeScraperInfo::Thumbnail)) {
-        for (TvShowEpisode* episode : show->episodes()) {
-            if (episode->thumbnail().isEmpty() || !episode->hasChanged()) {
+        for (TvShowEpisode* episode : show->scrapedEpisodes()) {
+            if (episode->thumbnail().isEmpty()) {
                 continue;
             }
             DownloadManagerElement d;
@@ -770,6 +785,7 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
             d.url = episode->thumbnail();
             d.episode = episode;
             d.show = show;
+            d.directDownload = true;
             m_imageDownloadManager->addDownload(d);
             downloadsSize++;
         }
@@ -777,10 +793,7 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
 
     if (show->episodeInfosToLoad().contains(EpisodeScraperInfo::Actors)
         && Settings::instance()->downloadActorImages()) {
-        for (TvShowEpisode* episode : show->episodes()) {
-            if (!episode->hasChanged()) {
-                continue;
-            }
+        for (TvShowEpisode* episode : show->scrapedEpisodes()) {
             for (Actor* actor : episode->actors()) {
                 if (actor->thumb.isEmpty()) {
                     continue;
@@ -800,11 +813,6 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
 
     if (downloadsSize > 0) {
         emit sigDownloadsStarted(tr("Downloading images..."), Constants::TvShowProgressMessageId + show->showId());
-        connect(m_imageDownloadManager,
-            &DownloadManager::allTvShowDownloadsFinished,
-            this,
-            &TvShowWidgetTvShow::onDownloadsFinished,
-            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     } else if (show == m_show) {
         onSetEnabled(true);
         emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
@@ -820,6 +828,10 @@ void TvShowWidgetTvShow::onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster
  */
 void TvShowWidgetTvShow::onPosterDownloadFinished(DownloadManagerElement elem)
 {
+    if (elem.data.isEmpty()) {
+        qCWarning(generic) << "[TvShowWidget] Image download returned no data:" << elem.url;
+        return;
+    }
     if (TvShow::seasonImageTypes().contains(elem.imageType)) {
         if (elem.imageType == ImageType::TvShowSeasonBackdrop) {
             mediaelch::resizeBackdrop(elem.data);

@@ -13,7 +13,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QStringList>
 #include <QTemporaryDir>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 /// Ensure that we can access all data/conditions that are provided as placeholders.
 /// This should catch cases where we access nullptr, etc.
@@ -155,6 +159,62 @@ TEST_CASE("Renamer preserves a source when the destination already exists", "[re
 }
 
 #ifdef Q_OS_UNIX
+TEST_CASE("Renamer can case-rename a symlink without following its target", "[renamer][files]")
+{
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+
+    const QString missingTargetPath = tmp.filePath("missing-target.mkv");
+    const QString sourcePath = tmp.filePath("source.mkv");
+    const QString destinationPath = tmp.filePath("Source.mkv");
+    REQUIRE(QFile::link(missingTargetPath, sourcePath));
+
+    CHECK(Renamer::rename(sourcePath, destinationPath));
+    CHECK(QFileInfo(destinationPath).isSymLink());
+    CHECK_FALSE(QFileInfo(destinationPath).exists());
+    const QStringList entries = QDir(tmp.path()).entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
+    CHECK(entries.contains("Source.mkv"));
+    CHECK_FALSE(entries.contains("source.mkv"));
+}
+
+TEST_CASE("Renamer does not treat a distinct symlink to the same target as its source", "[renamer][files]")
+{
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+
+    const QString targetPath = tmp.filePath("target.mkv");
+    const QString sourcePath = tmp.filePath("source.mkv");
+    const QString destinationPath = tmp.filePath("destination.mkv");
+    QFile target(targetPath);
+    REQUIRE(target.open(QIODevice::WriteOnly));
+    REQUIRE(target.write(QByteArray("target")) == 6);
+    target.close();
+    REQUIRE(QFile::link(targetPath, sourcePath));
+    REQUIRE(QFile::link(targetPath, destinationPath));
+
+    CHECK_FALSE(Renamer::rename(sourcePath, destinationPath));
+    CHECK(QFileInfo(sourcePath).isSymLink());
+    CHECK(QFileInfo(destinationPath).isSymLink());
+    REQUIRE(target.open(QIODevice::ReadOnly));
+    CHECK(target.readAll() == "target");
+}
+
+TEST_CASE("Renamer preserves distinct hard-linked symlinks", "[renamer][files]")
+{
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString sourcePath = tmp.filePath("link.mkv");
+    const QString destinationPath = tmp.filePath("Link.mkv");
+    REQUIRE(QFile::link(tmp.filePath("missing.mkv"), sourcePath));
+    if (QFileInfo(destinationPath).isSymLink()) {
+        return;
+    }
+    REQUIRE(::link(QFile::encodeName(sourcePath).constData(), QFile::encodeName(destinationPath).constData()) == 0);
+    CHECK_FALSE(Renamer::rename(sourcePath, destinationPath));
+    CHECK(QFileInfo(sourcePath).isSymLink());
+    CHECK(QFileInfo(destinationPath).isSymLink());
+}
+
 TEST_CASE("Renamer does not treat a symlink as its target when checking collisions", "[renamer][files]")
 {
     QTemporaryDir tmp;

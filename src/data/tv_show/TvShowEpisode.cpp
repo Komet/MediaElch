@@ -266,7 +266,7 @@ void TvShowEpisode::scrapeData(mediaelch::scraper::TvScraper* scraper,
         if (job->hasError()) {
             qCWarning(generic) << "[TvShow] Error loading episode:" << job->errorString() << job->errorText();
             job->deleteLater();
-            emit sigLoaded(this);
+            emit sigLoaded(this, false);
             return;
         }
         if (details.contains(EpisodeScraperInfo::Title) && job->episode().title().isEmpty()) {
@@ -274,10 +274,16 @@ void TvShowEpisode::scrapeData(mediaelch::scraper::TvScraper* scraper,
                                << episodeNumber();
             details.remove(EpisodeScraperInfo::Title);
         }
-        clear(details);
-        scraper::copyDetailsToEpisode(*this, job->episode(), details);
+        if (!details.isEmpty()) {
+            const bool hadChanges = hasChanged();
+            clear(details);
+            scraper::copyDetailsToEpisode(*this, job->episode(), details);
+            if (hadChanges) {
+                setChanged(true);
+            }
+        }
         job->deleteLater();
-        emit sigLoaded(this);
+        emit sigLoaded(this, true);
     });
     scrapeJob->start();
 }

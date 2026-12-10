@@ -46,7 +46,14 @@ TvShowType EpisodeModelItem::type() const
 
 void EpisodeModelItem::setTvShowEpisode(TvShowEpisode* episode)
 {
+    if (m_tvShowEpisode != nullptr) {
+        disconnect(m_tvShowEpisode, nullptr, this, nullptr);
+    }
     m_tvShowEpisode = episode;
+    m_hasDiskThumbnail.reset();
+    if (episode != nullptr) {
+        connect(episode, &TvShowEpisode::sigChanged, this, [this]() { m_hasDiskThumbnail.reset(); });
+    }
 }
 
 TvShowEpisode* EpisodeModelItem::tvShowEpisode()
@@ -76,9 +83,12 @@ QVariant EpisodeModelItem::data(int column) const
         if (m_tvShowEpisode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb)) {
             return false;
         }
-        return !Manager::instance()->mediaCenterInterfaceTvShow()
-                    ->imageFileName(m_tvShowEpisode, ImageType::TvShowEpisodeThumb)
-                    .isEmpty();
+        if (!m_hasDiskThumbnail.has_value()) {
+            m_hasDiskThumbnail = !Manager::instance()->mediaCenterInterfaceTvShow()
+                                      ->imageFileName(m_tvShowEpisode, ImageType::TvShowEpisodeThumb)
+                                      .isEmpty();
+        }
+        return *m_hasDiskThumbnail;
     case 101:
     case 102:
     case 103:

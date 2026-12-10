@@ -219,7 +219,7 @@ public:
     };
 
 signals:
-    void sigLoaded(TvShowEpisode*);
+    void sigLoaded(TvShowEpisode*, bool success);
     void sigChanged(TvShowEpisode*);
 
 private:

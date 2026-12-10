@@ -82,6 +82,7 @@ bool SeasonModelItem::removeChildren(int position, int count)
 void SeasonModelItem::setTvShow(TvShow* show)
 {
     m_tvShow = show;
+    m_diskArtwork.clear();
 }
 
 void SeasonModelItem::setSeason(QString season)
@@ -92,6 +93,12 @@ void SeasonModelItem::setSeason(QString season)
 void SeasonModelItem::setSeasonNumber(SeasonNumber seasonNumber)
 {
     m_seasonNumber = seasonNumber;
+    m_diskArtwork.clear();
+}
+
+void SeasonModelItem::invalidateArtworkCache()
+{
+    m_diskArtwork.clear();
 }
 
 TvShow* SeasonModelItem::tvShow()
@@ -160,7 +167,11 @@ QVariant SeasonModelItem::data(int column) const
         if (m_tvShow->imagesToRemove().value(type).contains(m_seasonNumber)) {
             return false;
         }
-        return !Manager::instance()->mediaCenterInterfaceTvShow()->imageFileName(m_tvShow, type, m_seasonNumber).isEmpty();
+        if (!m_diskArtwork.contains(column)) {
+            m_diskArtwork.insert(column,
+                !Manager::instance()->mediaCenterInterfaceTvShow()->imageFileName(m_tvShow, type, m_seasonNumber).isEmpty());
+        }
+        return m_diskArtwork.value(column);
     }
     }
 

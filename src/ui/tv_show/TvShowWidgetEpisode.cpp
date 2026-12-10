@@ -712,7 +712,19 @@ void TvShowWidgetEpisode::onStartScraperSearch()
     if (searchWidget->result() == QDialog::Accepted) {
         onSetEnabled(false);
         QSet<EpisodeScraperInfo> details = searchWidget->episodeDetailsToLoad();
-        connect(m_episode.data(), &TvShowEpisode::sigLoaded, this, [details, this]() { onLoadDone(details); });
+        disconnect(m_episode.data(), &TvShowEpisode::sigLoaded, this, nullptr);
+        connect(m_episode.data(), &TvShowEpisode::sigLoaded, this, [details, this](TvShowEpisode* episode, bool success) {
+            disconnect(episode, &TvShowEpisode::sigLoaded, this, nullptr);
+            if (!success) {
+                NotificationBox::instance()->hideProgressBar(Constants::TvShowScrapeProgressMessageId);
+                NotificationBox::instance()->showError(tr("Could not scrape episode."));
+                onSetEnabled(true);
+                emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
+                emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
+                return;
+            }
+            onLoadDone(episode, details);
+        });
 
         NotificationBox::instance()->showProgressBar(
             tr("Scraping episode..."), Constants::TvShowScrapeProgressMessageId);
@@ -734,30 +746,34 @@ void TvShowWidgetEpisode::onStartScraperSearch()
  * \brief Called when the search widget finishes
  * Updates infos and starts downloads
  */
-void TvShowWidgetEpisode::onLoadDone(QSet<EpisodeScraperInfo> details)
+void TvShowWidgetEpisode::onLoadDone(TvShowEpisode* episode, QSet<EpisodeScraperInfo> details)
 {
     NotificationBox::instance()->hideProgressBar(Constants::TvShowScrapeProgressMessageId);
 
-    if (m_episode == nullptr) {
+    if (episode == nullptr) {
         return;
     }
 
-    updateEpisodeInfo();
-    onSetEnabled(true);
+    if (episode == m_episode) {
+        updateEpisodeInfo();
+        onSetEnabled(true);
+    }
 
     QVector<DownloadManagerElement> downloads;
-    if (!m_episode->thumbnail().isEmpty() && details.contains(EpisodeScraperInfo::Thumbnail)) {
+    if (!episode->thumbnail().isEmpty() && details.contains(EpisodeScraperInfo::Thumbnail)) {
         DownloadManagerElement thumbnailDownload;
         thumbnailDownload.imageType = ImageType::TvShowEpisodeThumb;
-        thumbnailDownload.url = m_episode->thumbnail();
-        thumbnailDownload.episode = m_episode;
+        thumbnailDownload.url = episode->thumbnail();
+        thumbnailDownload.episode = episode;
         thumbnailDownload.directDownload = true;
         downloads.append(thumbnailDownload);
-        ui->thumbnail->setLoading(true);
+        if (episode == m_episode) {
+            ui->thumbnail->setLoading(true);
+        }
     }
 
     if (details.contains(EpisodeScraperInfo::Actors) && Settings::instance()->downloadActorImages()) {
-        for (Actor* actor : m_episode->actors()) {
+        for (Actor* actor : episode->actors()) {
             if (actor->thumb.isEmpty()) {
                 continue;
             }
@@ -765,7 +781,7 @@ void TvShowWidgetEpisode::onLoadDone(QSet<EpisodeScraperInfo> details)
             d.imageType = ImageType::Actor;
             d.url = QUrl(actor->thumb);
             d.actor = actor;
-            d.episode = m_episode;
+            d.episode = episode;
             downloads.append(d);
         }
     }
@@ -777,7 +793,9 @@ void TvShowWidgetEpisode::onLoadDone(QSet<EpisodeScraperInfo> details)
         emit sigSetActionSearchEnabled(true, MainWidgets::TvShows);
         emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
     }
-    ui->buttonRevert->setVisible(true);
+    if (episode == m_episode) {
+        ui->buttonRevert->setVisible(true);
+    }
 }
 
 /**
@@ -845,6 +863,10 @@ void TvShowWidgetEpisode::onImageDropped(ImageType imageType, QUrl imageUrl)
  */
 void TvShowWidgetEpisode::onPosterDownloadFinished(DownloadManagerElement elem)
 {
+    if (elem.data.isEmpty()) {
+        qCWarning(generic) << "[TvShowWidgetEpisode] Image download returned no data:" << elem.url;
+        return;
+    }
     if (elem.imageType == ImageType::TvShowEpisodeThumb) {
         qCDebug(generic) << "Got a backdrop";
         if (m_episode == elem.episode) {

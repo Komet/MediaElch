@@ -112,6 +112,7 @@ public:
     bool syncNeeded() const;
     QSet<ShowScraperInfo> infosToLoad() const;
     QSet<EpisodeScraperInfo> episodeInfosToLoad() const;
+    QSet<TvShowEpisode*> scrapedEpisodes() const;
     bool hasTune() const;
     std::chrono::minutes runtime() const;
 
@@ -275,7 +276,7 @@ public:
 
 signals:
     /// \todo Remove in future versions. TV show should not know about its scrapers.
-    void sigLoaded(TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale);
+    void sigLoaded(TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success);
     void sigChanged(TvShow*);
 
 private:
@@ -322,6 +323,7 @@ private:
     /// \todo Remove in future versions.
     QSet<ShowScraperInfo> m_infosToLoad;
     QSet<EpisodeScraperInfo> m_episodeInfosToLoad;
+    QSet<QPair<SeasonNumber, EpisodeNumber>> m_scrapedEpisodeIds;
     QVector<QByteArray> m_extraFanartImagesToAdd;
     QStringList m_extraFanartsToRemove;
     QStringList m_extraFanarts;

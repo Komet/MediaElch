@@ -41,8 +41,8 @@ private slots:
     void onScrapingFinished();
     void onSearchFinished(mediaelch::scraper::ShowSearchJob* searchJob);
     void scrapeNext();
-    void onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details);
-    void onEpisodeLoadDone();
+    void onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success);
+    void onEpisodeLoadDone(TvShowEpisode* episode, bool success);
     void onLoadDone(TvShow* show, QMap<ImageType, QVector<Poster>> posters);
     void onDownloadFinished(DownloadManagerElement elem);
 

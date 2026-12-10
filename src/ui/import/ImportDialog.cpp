@@ -1,5 +1,6 @@
 #include "ImportDialog.h"
 #include "ui_ImportDialog.h"
+#include "ui/notifications/NotificationBox.h"
 
 #include "database/ConcertPersistence.h"
 #include "database/MoviePersistence.h"
@@ -428,9 +429,16 @@ void ImportDialog::onConcertLoadDone(Concert* concert)
     ui->formLayout->setEnabled(true);
 }
 
-void ImportDialog::onEpisodeLoadDone(TvShowEpisode* episode)
+void ImportDialog::onEpisodeLoadDone(TvShowEpisode* episode, bool success)
 {
     Q_UNUSED(episode)
+    if (!success) {
+        ui->loading->setVisible(false);
+        ui->labelLoading->setVisible(false);
+        ui->formLayout->setEnabled(true);
+        NotificationBox::instance()->showError(tr("Could not scrape episode information."));
+        return;
+    }
     if (!m_episode->thumbnail().isEmpty()) {
         DownloadManagerElement d;
         d.imageType = ImageType::TvShowEpisodeThumb;
@@ -452,6 +460,15 @@ void ImportDialog::onEpisodeDownloadFinished(DownloadManagerElement elem)
 {
     qCDebug(generic) << "got image";
     if (m_episode == nullptr) {
+        return;
+    }
+    if (elem.data.isEmpty()) {
+        qCWarning(generic) << "[ImportDialog] Episode image download returned no data:" << elem.url;
+        ui->loading->setVisible(false);
+        ui->labelLoading->setVisible(false);
+        ui->btnImport->setEnabled(true);
+        ui->formLayout->setEnabled(true);
+        NotificationBox::instance()->showError(tr("Could not download episode image."));
         return;
     }
     const QString filePath =

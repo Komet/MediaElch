@@ -6,6 +6,7 @@
 #include "model/tv_show/TvShowBaseModelItem.h"
 
 #include <QObject>
+#include <QHash>
 #include <QVariant>
 #include <QVector>
 
@@ -53,6 +54,7 @@ public:
     void setTvShow(TvShow* show);
     void setSeason(QString season);
     void setSeasonNumber(SeasonNumber seasonNumber);
+    void invalidateArtworkCache();
 
     QString season() const;
     SeasonNumber seasonNumber() const;
@@ -69,4 +71,5 @@ private:
     TvShow* m_tvShow = nullptr;
     QString m_season;
     SeasonNumber m_seasonNumber = SeasonNumber::NoSeason;
+    mutable QHash<int, bool> m_diskArtwork;
 };

@@ -20,6 +20,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #ifdef Q_OS_LINUX
 #include <sys/syscall.h>
@@ -37,6 +38,65 @@ enum class NativeRenameResult
     CrossDevice,
     Failure
 };
+
+bool pathEntryExists(const QFileInfo& fileInfo)
+{
+    return fileInfo.isSymLink() || fileInfo.exists();
+}
+
+bool sameSymlinkEntry(const QFileInfo& first, const QFileInfo& second)
+{
+    if (!first.isSymLink() || !second.isSymLink()) {
+        return false;
+    }
+    if (first.absoluteFilePath().compare(second.absoluteFilePath(), Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    if (first.fileName() != second.fileName()) {
+        const QStringList entries = first.dir().entryList(
+            QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+        if (entries.contains(first.fileName()) && entries.contains(second.fileName())) {
+            return false;
+        }
+    }
+
+#ifdef Q_OS_WIN
+    const auto openSymlink = [](const QString& path) {
+        return CreateFileW(path.toStdWString().c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    };
+    const HANDLE firstHandle = openSymlink(first.absoluteFilePath());
+    const HANDLE secondHandle = openSymlink(second.absoluteFilePath());
+    if (firstHandle == INVALID_HANDLE_VALUE || secondHandle == INVALID_HANDLE_VALUE) {
+        if (firstHandle != INVALID_HANDLE_VALUE) {
+            CloseHandle(firstHandle);
+        }
+        if (secondHandle != INVALID_HANDLE_VALUE) {
+            CloseHandle(secondHandle);
+        }
+        return false;
+    }
+
+    BY_HANDLE_FILE_INFORMATION firstInfo{};
+    BY_HANDLE_FILE_INFORMATION secondInfo{};
+    const bool sameEntry = GetFileInformationByHandle(firstHandle, &firstInfo)
+                           && GetFileInformationByHandle(secondHandle, &secondInfo)
+                           && firstInfo.dwVolumeSerialNumber == secondInfo.dwVolumeSerialNumber
+                           && firstInfo.nFileIndexHigh == secondInfo.nFileIndexHigh
+                           && firstInfo.nFileIndexLow == secondInfo.nFileIndexLow
+                           && (firstInfo.nFileIndexHigh != 0 || firstInfo.nFileIndexLow != 0);
+    CloseHandle(firstHandle);
+    CloseHandle(secondHandle);
+    return sameEntry;
+#else
+    const QByteArray firstPath = QFile::encodeName(first.absoluteFilePath());
+    const QByteArray secondPath = QFile::encodeName(second.absoluteFilePath());
+    struct stat firstInfo{};
+    struct stat secondInfo{};
+    return ::lstat(firstPath.constData(), &firstInfo) == 0 && ::lstat(secondPath.constData(), &secondInfo) == 0
+           && firstInfo.st_ino != 0 && firstInfo.st_dev == secondInfo.st_dev && firstInfo.st_ino == secondInfo.st_ino;
+#endif
+}
 
 #ifndef Q_OS_WIN
 NativeRenameResult renameWithHardLink(const QString& source, const QByteArray& sourcePath, const QByteArray& destinationPath)
@@ -100,7 +160,7 @@ NativeRenameResult renameWithoutCopy(const QString& source, const QString& desti
 
 bool renameFile(const QString& source, const QString& destination)
 {
-    if (QFileInfo::exists(destination)) {
+    if (pathEntryExists(QFileInfo(destination))) {
         return false;
     }
 
@@ -163,21 +223,21 @@ void Renamer::replaceDelimiter(QString& text) const
 
 bool Renamer::rename(const QString& file, const QString& newName)
 {
-    QFile f(file);
-    if (!f.exists()) {
-        return false;
-    }
-
     const QFileInfo sourceInfo(file);
     const QFileInfo newFileInfo(newName);
-    const bool sameFilePath = sourceInfo.absoluteFilePath() == newFileInfo.absoluteFilePath()
-                              || (!sourceInfo.isSymLink() && !newFileInfo.isSymLink()
-                                  && sourceInfo.canonicalFilePath() == newFileInfo.canonicalFilePath());
-    if (newFileInfo.exists() && !sameFilePath) {
+    if (!pathEntryExists(sourceInfo)) {
         return false;
     }
 
-    if (newFileInfo.exists()) {
+    const bool sameFilePath = sourceInfo.absoluteFilePath() == newFileInfo.absoluteFilePath()
+                              || sameSymlinkEntry(sourceInfo, newFileInfo)
+                              || (!sourceInfo.isSymLink() && !newFileInfo.isSymLink()
+                                  && sourceInfo.canonicalFilePath() == newFileInfo.canonicalFilePath());
+    if (pathEntryExists(newFileInfo) && !sameFilePath) {
+        return false;
+    }
+
+    if (pathEntryExists(newFileInfo)) {
         const QString temporaryName = newName + ".tmp";
         if (!renameFile(file, temporaryName)) {
             return false;

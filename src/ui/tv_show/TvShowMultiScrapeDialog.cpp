@@ -353,6 +353,8 @@ void TvShowMultiScrapeDialog::scrapeNext()
                 logToUser(tr("Skipping show \"%1\" because it does not have a valid ID and you requested only shows "
                              "with an ID to be scraped.")
                         .arg(show->title()));
+                m_currentShow = nullptr;
+                m_currentEpisode = nullptr;
                 scrapeNext();
                 return;
             }
@@ -475,11 +477,15 @@ void TvShowMultiScrapeDialog::onSearchFinished(scraper::ShowSearchJob* searchJob
 
     if (searchJob->hasError()) {
         logToUser(tr("Error while searching for TV show: \"%1\"").arg(searchJob->scraperError().message));
+        m_currentShow = nullptr;
+        m_currentEpisode = nullptr;
         scrapeNext();
         return;
     }
     if (searchJob->results().isEmpty()) {
         logToUser(tr("Did not find any results for search term \"%1\".").arg(searchJob->config().query));
+        m_currentShow = nullptr;
+        m_currentEpisode = nullptr;
         scrapeNext();
         return;
     }
@@ -558,13 +564,21 @@ void TvShowMultiScrapeDialog::onScrapingFinished()
     ui->btnStartScraping->setVisible(false);
 }
 
-void TvShowMultiScrapeDialog::onInfoLoadDone(TvShow* show, QSet<ShowScraperInfo> details)
+void TvShowMultiScrapeDialog::onInfoLoadDone(
+    TvShow* show, QSet<ShowScraperInfo> details, mediaelch::Locale locale, bool success)
 {
+    Q_UNUSED(locale)
     if (show != m_currentShow) {
         qCCritical(generic) << "[TvShowMultiScrapeDialog] TV show has changed mid-scrape-process!";
         return;
     }
 
+    if (!success) {
+        logToUser(tr("Could not scrape TV show \"%1\".").arg(show->title()));
+        m_currentShow = nullptr;
+        scrapeNext();
+        return;
+    }
     if (show->showMissingEpisodes()) {
         show->clearMissingEpisodes();
         show->fillMissingEpisodes();
@@ -731,6 +745,10 @@ void TvShowMultiScrapeDialog::addDownload(ImageType imageType, QUrl url, TvShowE
 
 void TvShowMultiScrapeDialog::onDownloadFinished(DownloadManagerElement elem)
 {
+    if (elem.data.isEmpty()) {
+        logToUser(tr("Could not download image: %1").arg(elem.url.toString()));
+        return;
+    }
     if (elem.show != nullptr) {
         int left = m_downloadManager->downloadsLeftForShow(m_currentShow);
         ui->progressItem->setValue(ui->progressItem->maximum() - left);
@@ -752,6 +770,8 @@ void TvShowMultiScrapeDialog::onDownloadFinished(DownloadManagerElement elem)
             elem.show->setImage(elem.imageType, elem.data);
         }
     } else if ((elem.episode != nullptr) && elem.imageType == ImageType::TvShowEpisodeThumb) {
+        Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
+            Manager::instance()->mediaCenterInterface()->imageFileName(elem.episode, elem.imageType)));
         elem.episode->setThumbnailImage(elem.data);
         // scrapeNext();
     }
@@ -870,13 +890,19 @@ void TvShowMultiScrapeDialog::setupLanguageDropdown()
     ui->comboLanguage->setupLanguages(meta.supportedLanguages, m_currentLanguage);
 }
 
-void TvShowMultiScrapeDialog::onEpisodeLoadDone()
+void TvShowMultiScrapeDialog::onEpisodeLoadDone(TvShowEpisode* episode, bool success)
 {
-    auto* episode = dynamic_cast<TvShowEpisode*>(QObject::sender());
-    if (episode == nullptr) {
+    if (episode == nullptr || episode != m_currentEpisode) {
         return;
     }
 
+    if (!success) {
+        logToUser(tr("Could not scrape episode S%1E%2.")
+                      .arg(episode->seasonNumber().toPaddedString(), episode->episodeNumber().toPaddedString()));
+        m_currentEpisode = nullptr;
+        scrapeNext();
+        return;
+    }
     bool addedNewDownload = false;
 
     logToUser(tr("S%2E%3: Finished scraping episode details. Title is: \"%1\".")

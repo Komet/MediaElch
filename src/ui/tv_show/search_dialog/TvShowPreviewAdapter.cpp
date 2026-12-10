@@ -16,14 +16,26 @@ public:
         m_showJob{showJob}, m_locale{std::move(locale)}
     {
         m_showJob->setParent(this);
-        setAutoDelete(false);
     }
 
     Poster poster() const { return m_poster; }
 
 protected:
+    bool doKill() override
+    {
+        if (m_started) {
+            return false;
+        }
+        disconnect(m_showJob, nullptr, this, nullptr);
+        return true;
+    }
+
     void doStart() override
     {
+        if (isFinished()) {
+            return;
+        }
+        m_started = true;
         connect(m_showJob, &scraper::ShowScrapeJob::loadFinished, this, [this](scraper::ShowScrapeJob* job) {
             if (job->hasError()) {
                 setError(job->errorCode());
@@ -57,6 +69,7 @@ private:
     scraper::ShowScrapeJob* m_showJob;
     Locale m_locale;
     Poster m_poster;
+    bool m_started = false;
 };
 
 } // namespace

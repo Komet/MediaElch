@@ -159,7 +159,7 @@ void TvShowSearchWidget::startSearch()
     const bool usesTmdbId = m_currentScraper->meta().identifier == TmdbTv::ID
                             || dynamic_cast<CustomTvScraper*>(m_currentScraper) != nullptr;
     if (!m_searchQueryEdited && usesTmdbId && m_searchTmdbId.isValid()) {
-        query = m_searchTmdbId.toString();
+        query = m_searchTmdbId.withPrefix();
     }
 
     qCInfo(generic) << "[TvShowSearch] Start search for:" << query;
