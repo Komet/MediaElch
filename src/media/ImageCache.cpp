@@ -2,35 +2,20 @@
 
 #include "log/Log.h"
 #include "media/ImageUtils.h"
-#include "settings/Settings.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QtConcurrent>
 
-ImageCache::ImageCache(QObject* parent) : QObject(parent)
+ImageCache::ImageCache(mediaelch::DirectoryPath cacheDirectory, QObject* parent) : QObject(parent)
 {
-    mediaelch::DirectoryPath location = Settings::instance()->imageCacheDir();
-    QDir dir = location.dir();
-    if (!dir.exists()) {
-        dir.mkdir(location.toString());
-    }
-    location = location.subDir("images");
-    dir.setPath(location.toString());
-    bool exists = dir.exists();
-    if (!exists) {
-        exists = dir.mkdir(location.toString());
-    }
-    if (exists) {
-        m_cacheDir = location;
+    if (cacheDirectory.isValid()) {
+        const mediaelch::DirectoryPath images = cacheDirectory.subDir("images");
+        if (QDir().mkpath(images.toString())) {
+            m_cacheDir = images;
+        }
     }
     qCDebug(generic) << "[ImageCache] Using cache directory:" << m_cacheDir;
-}
-
-ImageCache* ImageCache::instance()
-{
-    static ImageCache s_instance;
-    return &s_instance;
 }
 
 void ImageCache::invalidateImages(const mediaelch::FilePath& path)

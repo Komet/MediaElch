@@ -5,6 +5,7 @@
 #include <QSqlQuery>
 
 #include "globals/Globals.h"
+#include "media/ImageCache.h"
 #include "media_center/KodiXml.h"
 #include "media_center/MediaCenterInterface.h"
 #include "scrapers/image/FanartTv.h"
@@ -24,6 +25,7 @@ Manager::Manager(QObject* parent) :
     m_concertModel(new ConcertModel(this)),
     m_musicModel(new MusicModel(this)),
     m_database(new Database(this)),
+    m_imageCache(new ImageCache(m_settings->imageCacheDir(), this)),
     m_iconFont(new MyIconFont(this)),
     m_csvExportModule(new mediaelch::exporter::CsvExportModule(*Settings::instance()))
 {
@@ -227,4 +229,9 @@ mediaelch::exporter::CsvExportModule& Manager::csvExportModule()
 mediaelch::KodiSyncSettings* Manager::kodiSyncSettings()
 {
     return m_kodiSyncSettings;
+}
+
+ImageCache* Manager::imageCache()
+{
+    return m_imageCache;
 }

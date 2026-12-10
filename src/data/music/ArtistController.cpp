@@ -136,7 +136,7 @@ void ArtistController::onDownloadFinished(DownloadManagerElement elem)
         mediaelch::resizeBackdrop(elem.data);
         m_artist->addExtraFanart(elem.data);
     } else if (!elem.data.isEmpty()) {
-        ImageCache::instance()->invalidateImages(
+        Manager::instance()->imageCache()->invalidateImages(
             mediaelch::FilePath(Manager::instance()->mediaCenterInterface()->imageFileName(m_artist, elem.imageType)));
         if (elem.imageType == ImageType::ArtistFanart) {
             mediaelch::resizeBackdrop(elem.data);

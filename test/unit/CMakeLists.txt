@@ -31,6 +31,7 @@ target_sources(
     media/testPath.cpp
     media/testFileFilter.cpp
     media/testImageUtils.cpp
+    media/testImageCache.cpp
     network/testNetworkRequest.cpp
     network/testDownloadManager.cpp
     model/testMovieModel.cpp

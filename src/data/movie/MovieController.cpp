@@ -446,7 +446,7 @@ void MovieController::onDownloadFinished(DownloadManagerElement elem)
             mediaelch::resizeBackdrop(elem.data);
             m_movie->images().addExtraFanart(elem.data);
         } else {
-            ImageCache::instance()->invalidateImages(mediaelch::FilePath(
+            Manager::instance()->imageCache()->invalidateImages(mediaelch::FilePath(
                 Manager::instance()->mediaCenterInterface()->imageFileName(m_movie, elem.imageType)));
             if (elem.imageType == ImageType::MovieBackdrop) {
                 mediaelch::resizeBackdrop(elem.data);
