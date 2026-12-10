@@ -1148,9 +1148,17 @@ bool KodiXml::saveTvShowEpisode(TvShowEpisode* episode)
             subEpisode->clearImages();
         }
         subEpisode->setSyncNeeded(true);
-        const bool pendingArtwork = subEpisode != episode
-                                    && (subEpisode->thumbnailImageChanged()
-                                        || subEpisode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
+        bool pendingArtwork = subEpisode != episode
+                              && (subEpisode->thumbnailImageChanged()
+                                  || subEpisode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
+        if (subEpisode != episode) {
+            for (const Actor* actor : subEpisode->actors()) {
+                if (!actor->image.isNull()) {
+                    pendingArtwork = true;
+                    break;
+                }
+            }
+        }
         if (!pendingArtwork) {
             subEpisode->setChanged(false);
         }

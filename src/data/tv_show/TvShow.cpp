@@ -340,11 +340,9 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
             if (job->hasError()) {
                 qCWarning(generic) << "[TvShow] Error loading episodes:" << job->errorString()
                                    << job->errorText();
-                if (scrapedEpisodes.isEmpty()) {
-                    emit sigLoaded(this, {}, job->config().locale, false);
-                    job->deleteLater();
-                    return;
-                }
+                emit sigLoaded(this, {}, job->config().locale, false);
+                job->deleteLater();
+                return;
             }
             for (TvShowEpisode* episode : asConst(m_episodes)) {
                 if (!episode->isDummy()

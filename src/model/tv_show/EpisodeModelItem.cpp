@@ -50,10 +50,22 @@ void EpisodeModelItem::setTvShowEpisode(TvShowEpisode* episode)
         disconnect(m_tvShowEpisode, nullptr, this, nullptr);
     }
     m_tvShowEpisode = episode;
-    m_hasDiskThumbnail.reset();
+    refreshArtworkCache();
     if (episode != nullptr) {
-        connect(episode, &TvShowEpisode::sigChanged, this, [this]() { m_hasDiskThumbnail.reset(); });
+        connect(episode, &TvShowEpisode::sigChanged, this, [this]() {
+            if (!m_tvShowEpisode->hasChanged()) {
+                refreshArtworkCache();
+            }
+        });
     }
+}
+
+void EpisodeModelItem::refreshArtworkCache()
+{
+    m_hasDiskThumbnail = m_tvShowEpisode != nullptr
+                         && !Manager::instance()->mediaCenterInterfaceTvShow()
+                                 ->imageFileName(m_tvShowEpisode, ImageType::TvShowEpisodeThumb)
+                                 .isEmpty();
 }
 
 TvShowEpisode* EpisodeModelItem::tvShowEpisode()
@@ -83,12 +95,7 @@ QVariant EpisodeModelItem::data(int column) const
         if (m_tvShowEpisode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb)) {
             return false;
         }
-        if (!m_hasDiskThumbnail.has_value()) {
-            m_hasDiskThumbnail = !Manager::instance()->mediaCenterInterfaceTvShow()
-                                      ->imageFileName(m_tvShowEpisode, ImageType::TvShowEpisodeThumb)
-                                      .isEmpty();
-        }
-        return *m_hasDiskThumbnail;
+        return m_hasDiskThumbnail;
     case 101:
     case 102:
     case 103:

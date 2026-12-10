@@ -13,10 +13,59 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QCoreApplication>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QTemporaryDir>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
+#endif
+
+#ifdef Q_OS_LINUX
+TEST_CASE("Renamer rolls back a failed hard-link move", "[renamer][files]")
+{
+    if (qEnvironmentVariableIsSet("MEDIAELCH_RENAME_FAULT_TEST")) {
+        QTemporaryDir tmp;
+        REQUIRE(tmp.isValid());
+        const QString source = tmp.filePath("source.mkv");
+        const QString destination = tmp.filePath("destination.mkv");
+        QFile file(source);
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        REQUIRE(file.write("original") == 8);
+        file.close();
+        CHECK_FALSE(Renamer::rename(source, destination));
+        CHECK(QFileInfo::exists(source));
+        CHECK_FALSE(QFileInfo::exists(destination));
+        REQUIRE(file.open(QIODevice::ReadOnly));
+        CHECK(file.readAll() == "original");
+        return;
+    }
+
+    const QString strace = QStandardPaths::findExecutable("strace");
+    if (strace.isEmpty()) {
+        WARN("strace is unavailable; hard-link fault injection skipped");
+        return;
+    }
+    QProcess probe;
+    probe.start(strace, {"-e", "trace=none", "true"});
+    REQUIRE(probe.waitForFinished(5000));
+    if (probe.exitCode() != 0) {
+        WARN("strace is not permitted; hard-link fault injection skipped");
+        return;
+    }
+    QProcess child;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("MEDIAELCH_RENAME_FAULT_TEST", "1");
+    child.setProcessEnvironment(environment);
+    child.setProcessChannelMode(QProcess::MergedChannels);
+    child.start(strace, {"-e", "inject=renameat2:error=ENOSYS", "-e", "inject=unlink:error=EACCES:when=1",
+        QCoreApplication::applicationFilePath(), "Renamer rolls back a failed hard-link move", "-r", "compact"});
+    REQUIRE(child.waitForFinished(30000));
+    INFO(child.readAll().toStdString());
+    CHECK(child.exitStatus() == QProcess::NormalExit);
+    CHECK(child.exitCode() == 0);
+}
 #endif
 
 /// Ensure that we can access all data/conditions that are provided as placeholders.

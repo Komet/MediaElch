@@ -4,7 +4,6 @@
 #include "model/tv_show/TvShowBaseModelItem.h"
 
 #include <QObject>
-#include <optional>
 #include <QVariant>
 #include <QVector>
 
@@ -61,5 +60,6 @@ public:
 private:
     SeasonModelItem& m_parentItem;
     TvShowEpisode* m_tvShowEpisode = nullptr;
-    mutable std::optional<bool> m_hasDiskThumbnail;
+    bool m_hasDiskThumbnail = false;
+    void refreshArtworkCache();
 };

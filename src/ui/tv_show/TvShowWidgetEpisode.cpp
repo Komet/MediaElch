@@ -865,6 +865,18 @@ void TvShowWidgetEpisode::onPosterDownloadFinished(DownloadManagerElement elem)
 {
     if (elem.data.isEmpty()) {
         qCWarning(generic) << "[TvShowWidgetEpisode] Image download returned no data:" << elem.url;
+        if (elem.imageType == ImageType::TvShowEpisodeThumb && elem.episode == m_episode && m_episode != nullptr) {
+            ui->thumbnail->clear();
+            if (m_episode->thumbnailImageChanged()) {
+                ui->thumbnail->setImage(m_episode->thumbnailImage());
+            } else if (!m_episode->imagesToRemove().contains(ImageType::TvShowEpisodeThumb)) {
+                const QString path = Manager::instance()->mediaCenterInterface()->imageFileName(
+                    m_episode, ImageType::TvShowEpisodeThumb);
+                if (!path.isEmpty()) {
+                    ui->thumbnail->setImageFromPath(mediaelch::FilePath(path));
+                }
+            }
+        }
         return;
     }
     if (elem.imageType == ImageType::TvShowEpisodeThumb) {

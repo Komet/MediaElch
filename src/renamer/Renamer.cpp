@@ -106,7 +106,20 @@ NativeRenameResult renameWithHardLink(const QString& source, const QByteArray& s
         return NativeRenameResult::Failure;
     }
     if (::link(sourcePath.constData(), destinationPath.constData()) == 0) {
-        return ::unlink(sourcePath.constData()) == 0 ? NativeRenameResult::Success : NativeRenameResult::Failure;
+        if (::unlink(sourcePath.constData()) == 0) {
+            return NativeRenameResult::Success;
+        }
+        const int sourceError = errno;
+        struct stat sourceStat{};
+        struct stat destinationStat{};
+        if (::lstat(sourcePath.constData(), &sourceStat) != 0
+            || ::lstat(destinationPath.constData(), &destinationStat) != 0
+            || sourceStat.st_dev != destinationStat.st_dev || sourceStat.st_ino != destinationStat.st_ino
+            || ::unlink(destinationPath.constData()) != 0) {
+            qCCritical(generic) << "[Renamer] Failed to roll back destination after source unlink failed:"
+                                << QFile::decodeName(destinationPath) << "source error:" << sourceError;
+        }
+        return NativeRenameResult::Failure;
     }
     return errno == EXDEV ? NativeRenameResult::CrossDevice : NativeRenameResult::Failure;
 }

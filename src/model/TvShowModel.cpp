@@ -303,8 +303,10 @@ void TvShowModel::onSigChanged(TvShowModelItem* showItem, SeasonModelItem* seaso
 
 void TvShowModel::onShowChanged(TvShow* show)
 {
-    for (SeasonModelItem* season : show->modelItem()->seasons()) {
-        season->invalidateArtworkCache();
+    if (!show->hasChanged()) {
+        for (SeasonModelItem* season : show->modelItem()->seasons()) {
+            season->invalidateArtworkCache();
+        }
     }
     const QModelIndex modelIndex = index(show->modelItem()->indexInParent(), 0);
 

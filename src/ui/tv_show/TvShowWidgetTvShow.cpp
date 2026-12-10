@@ -830,6 +830,19 @@ void TvShowWidgetTvShow::onPosterDownloadFinished(DownloadManagerElement elem)
 {
     if (elem.data.isEmpty()) {
         qCWarning(generic) << "[TvShowWidget] Image download returned no data:" << elem.url;
+        if (elem.show == m_show && m_show != nullptr) {
+            for (ClosableImage* image : ui->artStackedWidget->findChildren<ClosableImage*>()) {
+                if (image->imageType() == elem.imageType) {
+                    image->clear();
+                    updateImages({elem.imageType});
+                    break;
+                }
+            }
+        }
+        if (m_imageDownloadManager->downloadsLeftForShow(m_show) == 0) {
+            ui->fanarts->setLoading(false);
+            emit sigSetActionSaveEnabled(true, MainWidgets::TvShows);
+        }
         return;
     }
     if (TvShow::seasonImageTypes().contains(elem.imageType)) {

@@ -151,10 +151,12 @@ TEST_CASE("Show and season artwork saves preserve unrelated images and failed ed
         "failed show scraping does not start image downloads",
         "partial season scraping preserves absent episodes",
         "season artwork cache refreshes before model change notifications",
+        "episode artwork status uses cached disk state",
         "cancelled fanart preview releases its jobs",
         "saved short TMDB IDs are searched as IDs",
         "skipped batch entries do not autosave",
         "episode download keeps its target after selection changes",
+        "failed artwork downloads restore previews and save action",
         "save show poster",
         "repeat save preserves disk changes",
         "failed artwork write can be retried",
@@ -253,24 +255,29 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
         {
         public:
             QUrl thumbnail;
+            bool fail = false;
             mediaelch::scraper::SeasonScrapeJob* loadSeasons(mediaelch::scraper::SeasonScrapeJob::Config config) override
             {
                 class Job : public mediaelch::scraper::EmptySeasonScrapeJob
                 {
                 public:
-                    Job(Config config, const QUrl& thumbnail, QObject* parent) :
+                    Job(Config config, const QUrl& thumbnail, bool fail, QObject* parent) :
                         EmptySeasonScrapeJob(std::move(config), parent)
                     {
                         auto* episode = new TvShowEpisode({}, this);
                         episode->setTitle("Fresh title");
                         episode->setThumbnail(thumbnail);
                         m_episodes.insert({SeasonNumber(1), EpisodeNumber(1)}, episode);
-                        setScraperError({mediaelch::ScraperError::Type::NetworkError, "Partial failure", {}});
+                        if (fail) {
+                            setScraperError({mediaelch::ScraperError::Type::NetworkError, "Partial failure", {}});
+                        }
                     }
                 };
-                return new Job(std::move(config), thumbnail, this);
+                return new Job(std::move(config), thumbnail, fail, this);
             }
         } scraper;
+        const bool fail = GENERATE(false, true);
+        scraper.fail = fail;
         const QString freshPath = fixture.path("fresh.jpg");
         writeFile(freshPath, fixture.originalFirst);
         scraper.thumbnail = QUrl::fromLocalFile(freshPath);
@@ -289,6 +296,9 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
                     Q_ARG(mediaelch::Locale, locale), Q_ARG(bool, success)));
             });
         fixture.first.setEpisode(EpisodeNumber(1));
+        fixture.first.setTitle("Existing title");
+        fixture.first.setOverview("Existing overview");
+        fixture.first.setThumbnailImage(fixture.replacement);
         fixture.second.setEpisode(EpisodeNumber(1));
         fixture.second.setTitle("Pending edit");
         fixture.second.setThumbnail(QUrl("https://example.test/stale.jpg"));
@@ -296,17 +306,25 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
         QSignalSpy loaded(&fixture.show, &TvShow::sigLoaded);
         fixture.show.scrapeData(&scraper, mediaelch::scraper::ShowIdentifier{}, mediaelch::Locale::English,
             SeasonOrder::Aired, TvShowUpdateType::AllEpisodes, {ShowScraperInfo::Poster},
-            {EpisodeScraperInfo::Title, EpisodeScraperInfo::Thumbnail});
+            {EpisodeScraperInfo::Title, EpisodeScraperInfo::Overview, EpisodeScraperInfo::Thumbnail});
         REQUIRE(loaded.wait(5000));
-        REQUIRE(downloads.count() == 1);
-        if (finished.isEmpty()) {
-            REQUIRE(finished.wait(5000));
+        if (fail) {
+            CHECK(downloads.isEmpty());
+            CHECK_FALSE(loaded.first().at(3).toBool());
+            CHECK(fixture.first.title() == "Existing title");
+            CHECK(fixture.first.overview() == "Existing overview");
+            CHECK(fixture.first.thumbnailImage() == fixture.replacement);
+        } else {
+            REQUIRE(downloads.count() == 1);
+            if (finished.isEmpty()) {
+                REQUIRE(finished.wait(5000));
+            }
+            CHECK(loaded.first().at(3).toBool());
+            CHECK(fixture.first.title() == "Fresh title");
+            CHECK(fixture.first.thumbnailImage() == fixture.originalFirst);
+            CHECK(fixture.show.scrapedEpisodes().contains(&fixture.first));
         }
-        CHECK(loaded.first().at(3).toBool());
-        CHECK(fixture.first.title() == "Fresh title");
-        CHECK(fixture.first.thumbnailImage() == fixture.originalFirst);
         CHECK(fixture.show.image(ImageType::TvShowPoster) == fixture.replacement);
-        CHECK(fixture.show.scrapedEpisodes().contains(&fixture.first));
         CHECK_FALSE(fixture.show.scrapedEpisodes().contains(&fixture.second));
         CHECK(fixture.second.title() == "Pending edit");
         CHECK(fixture.second.thumbnailImage() == fixture.replacement);
@@ -318,17 +336,41 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
         TvShowModel model;
         model.appendShow(&fixture.show);
         const QModelIndex season = model.index(0, 0, model.index(0, 0));
-        REQUIRE(season.data(TvShowRoles::HasPoster).toBool());
         REQUIRE(QFile::remove(fixture.path("season01-poster.jpg")));
+        // The first role query uses the state loaded with the model, not the filesystem.
+        CHECK(season.data(TvShowRoles::HasPoster).toBool());
+        fixture.show.setChanged(true);
         CHECK(season.data(TvShowRoles::HasPoster).toBool());
         bool observedMissing = false;
         QObject::connect(&model, &QAbstractItemModel::dataChanged, &model,
             [&](const QModelIndex&, const QModelIndex&) {
                 observedMissing = !season.data(TvShowRoles::HasPoster).toBool();
             });
-        fixture.show.setChanged(true);
+        fixture.show.setChanged(false);
         CHECK(observedMissing);
         CHECK_FALSE(season.data(TvShowRoles::HasPoster).toBool());
+    }
+
+    SECTION("episode artwork status uses cached disk state")
+    {
+        Settings::instance()->setDataFiles({
+            DataFile(DataFileType::TvShowEpisodeThumb, "<baseFileName>-thumb.jpg", 0),
+        });
+        const QString video = fixture.path("episode.mkv");
+        const QString thumbnail = fixture.path("episode-thumb.jpg");
+        writeFile(video, "video");
+        writeFile(thumbnail, fixture.originalFirst);
+        fixture.first.setFiles({mediaelch::FilePath(video)});
+        TvShowModel model;
+        model.appendShow(&fixture.show);
+        const QModelIndex season = model.index(0, 0, model.index(0, 0));
+        const QModelIndex episode = model.index(0, 0, season);
+        REQUIRE(QFile::remove(thumbnail));
+        CHECK(episode.data(TvShowRoles::HasThumb).toBool());
+        fixture.first.setChanged(true);
+        CHECK(episode.data(TvShowRoles::HasThumb).toBool());
+        fixture.first.setChanged(false);
+        CHECK_FALSE(episode.data(TvShowRoles::HasThumb).toBool());
     }
 
     SECTION("cancelled fanart preview releases its jobs")
@@ -411,6 +453,35 @@ TEST_CASE("Show artwork in an isolated profile", "[.show-artwork-worker]")
         }
         CHECK(fixture.first.thumbnailImage() == fixture.originalFirst);
         CHECK(fixture.second.thumbnailImage() == fixture.replacement);
+    }
+
+    SECTION("failed artwork downloads restore previews and save action")
+    {
+        const QUrl missing = QUrl::fromLocalFile(fixture.path("missing.jpg"));
+        TvShowWidgetTvShow showEditor;
+        showEditor.setTvShow(&fixture.show);
+        fixture.show.setImage(ImageType::TvShowPoster, fixture.replacement);
+        auto* poster = showEditor.findChild<ClosableImage*>("poster");
+        REQUIRE(poster != nullptr);
+        QSignalSpy save(&showEditor, &TvShowWidgetTvShow::sigSetActionSaveEnabled);
+        emit poster->sigImageDropped(ImageType::TvShowPoster, missing);
+        QCoreApplication::processEvents();
+        CHECK(poster->movie() == nullptr);
+        CHECK(poster->image() == fixture.replacement);
+        CHECK(fixture.show.image(ImageType::TvShowPoster) == fixture.replacement);
+        REQUIRE_FALSE(save.isEmpty());
+        CHECK(save.last().at(0).toBool());
+
+        TvShowWidgetEpisode episodeEditor;
+        fixture.first.setThumbnailImage(fixture.replacement);
+        episodeEditor.setEpisode(&fixture.first);
+        auto* thumbnail = episodeEditor.findChild<ClosableImage*>("thumbnail");
+        REQUIRE(thumbnail != nullptr);
+        emit thumbnail->sigImageDropped(ImageType::TvShowEpisodeThumb, missing);
+        QCoreApplication::processEvents();
+        CHECK(thumbnail->movie() == nullptr);
+        CHECK(thumbnail->image() == fixture.replacement);
+        CHECK(fixture.first.thumbnailImage() == fixture.replacement);
     }
 
     SECTION("image callbacks after clearing are ignored")

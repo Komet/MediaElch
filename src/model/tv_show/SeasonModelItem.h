@@ -71,5 +71,5 @@ private:
     TvShow* m_tvShow = nullptr;
     QString m_season;
     SeasonNumber m_seasonNumber = SeasonNumber::NoSeason;
-    mutable QHash<int, bool> m_diskArtwork;
+    QHash<int, bool> m_diskArtwork;
 };

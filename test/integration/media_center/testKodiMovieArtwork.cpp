@@ -96,6 +96,15 @@ TEST_CASE("Episode saves only clear dirty state after all files are persisted", 
         siblingArtwork = true;
         sibling.setThumbnailImage(artwork());
     }
+    SECTION("sibling actor artwork is not marked clean without saving it")
+    {
+        shouldSave = true;
+        siblingArtwork = true;
+        Actor actor;
+        actor.name = "Sibling Actor";
+        actor.image = artwork();
+        sibling.addActor(actor);
+    }
     episode.setChanged(true);
     sibling.setChanged(true);
     bool staleThumbnailFlag = false;
@@ -115,6 +124,12 @@ TEST_CASE("Episode saves only clear dirty state after all files are persisted", 
         CHECK(sibling.nfoContent() == "old nfo");
         CHECK(episode.thumbnailImageChanged());
         CHECK_FALSE(episode.thumbnailImage().isEmpty());
+    }
+    if (shouldSave && siblingArtwork && sibling.actors().hasActors()) {
+        CHECK(sibling.saveData(&center));
+        QFile actorImage(library.filePath(".actors/Sibling_Actor.jpg"));
+        REQUIRE(actorImage.open(QIODevice::ReadOnly));
+        CHECK(actorImage.readAll() == artwork());
     }
 }
 
