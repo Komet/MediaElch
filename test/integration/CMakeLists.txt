@@ -14,6 +14,7 @@ target_sources(
     file/testPath.cpp
     media/testMediaInfoFile.cpp
     renamer/testEpisodeRenamer.cpp
+    renamer/testMovieRenamer.cpp
     media_center/testKodiMovieArtwork.cpp
     media_center/testKodi_v18_concert.cpp
     media_center/testKodi_v18_episode.cpp

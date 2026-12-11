@@ -167,11 +167,34 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
         const auto videoDetails = movie.streamDetails()->videoDetails();
         renamerData.setVideoDetails(videoDetails);
         const auto& files = movie.files();
+        const auto trackedSubtitles = movie.subtitles();
+        QMap<Subtitle*, QStringList> originalSubtitleFiles;
+        for (Subtitle* subtitle : trackedSubtitles) {
+            originalSubtitleFiles.insert(subtitle, subtitle->files());
+        }
+
         for (const mediaelch::FilePath& file : files) {
             newFileName = (files.count() == 1) ? m_config.filePattern : m_config.filePatternMulti;
             QFileInfo fi(file.toString());
             QString baseName = fi.completeBaseName();
             QDir currentDir = fi.dir();
+
+            const auto belongsToVideo = [&](const QFileInfo& subtitleInfo) {
+                const QString subtitleBase = subtitleInfo.completeBaseName();
+                if (subtitleBase != baseName && !subtitleBase.startsWith(baseName + '.')) {
+                    return false;
+                }
+                // A dotted part name must win over its shorter prefix.
+                for (const auto& otherFile : files) {
+                    const QFileInfo otherInfo(otherFile.toString());
+                    const QString otherBase = otherInfo.completeBaseName();
+                    if (otherInfo.dir() == currentDir && otherBase.size() > baseName.size()
+                        && (subtitleBase == otherBase || subtitleBase.startsWith(otherBase + '.'))) {
+                        return false;
+                    }
+                }
+                return true;
+            };
 
             renamerData.setPartNo(++partNo);
             renamerData.setExtension(fi.suffix());
@@ -188,6 +211,8 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                         if (!rename(file.toString(), fi.canonicalPath() + "/" + newFileName)) {
                             m_resultHandler.updateResultStatus(row, RenameResult::Failed);
                             errorOccurred = true;
+                            newMovieFiles.append(fi.fileName());
+                            FilmFiles.append(fi.fileName());
                             continue;
                         }
                         FilmFiles.append(newFileName);
@@ -240,6 +265,21 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
 
                 for (const QString& subtitleFile : subtitleFiles) {
                     QFileInfo subInfo(fi.canonicalPath() + "/" + subtitleFile);
+                    if (!belongsToVideo(subInfo)) {
+                        continue;
+                    }
+
+                    // Tracked subtitles are handled below, using their original filenames.
+                    bool tracked = false;
+                    for (const auto& originalFiles : asConst(originalSubtitleFiles)) {
+                        if (originalFiles.contains(subtitleFile)) {
+                            tracked = true;
+                            break;
+                        }
+                    }
+                    if (tracked) {
+                        continue;
+                    }
 
                     // Extract the part between the original basename and the extension
                     // This could be language codes like ".en" or ".eng" or nothing
@@ -256,6 +296,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                             if (!rename(
                                     fi.canonicalPath() + "/" + subtitleFile, fi.canonicalPath() + "/" + newSubName)) {
                                 m_resultHandler.updateResultStatus(row, RenameResult::Failed);
+                                errorOccurred = true;
                             } else {
                                 FilmFiles.append(newSubName);
 
@@ -320,7 +361,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                 }
 
                 bool hasChangedSubTitles = false;
-                for (Subtitle* subtitle : movie.subtitles()) {
+                for (Subtitle* subtitle : trackedSubtitles) {
                     QString subFileName = QFileInfo(newFileName).completeBaseName();
                     if (!subtitle->language().isEmpty()) {
                         subFileName.append("." + subtitle->language());
@@ -329,30 +370,36 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                         subFileName.append(".forced");
                     }
 
-                    QStringList newSubFiles;
-                    bool hasCurrentNewName = false;
-                    for (const QString& subFile : subtitle->files()) {
-                        QFileInfo subFi(fi.canonicalPath() + "/" + subFile);
-                        QString newSubFileName = subFileName + "." + subFi.suffix();
-                        if (subFile != newSubFileName) {
-                            hasCurrentNewName = true;
+                    const auto& originalFiles = originalSubtitleFiles[subtitle];
+                    QStringList newSubFiles = subtitle->files();
+                    for (int i = 0; i < originalFiles.size(); ++i) {
+                        const QString& subFile = originalFiles[i];
+                        const QFileInfo subFi(fi.canonicalPath() + "/" + subFile);
+                        if (files.size() > 1 && !belongsToVideo(subFi)) {
+                            continue;
+                        }
+
+                        const QString newSubFileName = subFileName + "." + subFi.suffix();
+                        if (subFile == newSubFileName) {
+                            FilmFiles.append(subFile);
+                            continue;
+                        }
+
+                        const int row = m_resultHandler.addResult(subFile, newSubFileName, RenameOperation::Rename);
+                        if (m_config.dryRun) {
+                            FilmFiles.append(newSubFileName);
+                        } else if (!rename(subFi.absoluteFilePath(), fi.canonicalPath() + "/" + newSubFileName)) {
+                            m_resultHandler.updateResultStatus(row, RenameResult::Failed);
+                            errorOccurred = true;
+                        } else {
+                            newSubFiles[i] = newSubFileName;
+                            FilmFiles.append(newSubFileName);
                             hasChangedSubTitles = true;
-                            int row = m_resultHandler.addResult(subFile, newSubFileName, RenameOperation::Rename);
-                            if (!m_config.dryRun) {
-                                if (!rename(fi.canonicalPath() + "/" + subFile,
-                                        fi.canonicalPath() + "/" + newSubFileName)) {
-                                    newSubFiles << subFile;
-                                    m_resultHandler.updateResultStatus(row, RenameResult::Failed);
-                                } else {
-                                    newSubFiles << newSubFileName;
-                                    FilmFiles.append(newSubFileName);
-                                }
-                            } else {
-                                FilmFiles.append(newSubFileName);
-                            }
+
                         }
                     }
-                    if (hasCurrentNewName && !m_config.dryRun) {
+
+                    if (!m_config.dryRun && newSubFiles != subtitle->files()) {
                         subtitle->setFiles(newSubFiles, false);
                     }
                 }
@@ -488,7 +535,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
         }
     }
 
-    if (!errorOccurred && !m_config.dryRun) {
+    if (!m_config.dryRun) {
         QStringList files;
         for (const QString& file : newMovieFiles) {
             QString f = newMovieFolder;
