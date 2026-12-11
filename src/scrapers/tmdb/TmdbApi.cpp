@@ -161,8 +161,10 @@ QUrl TmdbApi::getShowSearchUrl(const QString& searchStr, const Locale& locale, b
     QUrlQuery queries;
     // Special handling of certain ID types. TheMovieDb supports other IDs and not only
     // their TMDB IDs.
-    if (TmdbId::isValidPrefixedFormat(searchStr)) {
-        return makeApiUrl(QStringLiteral("/tv/") + TmdbId::removePrefix(searchStr), locale, queries);
+    const QString tmdbQuery =
+        searchStr.startsWith("id") ? QStringLiteral("tmdb") + searchStr.mid(2) : searchStr;
+    if (TmdbId::isValidPrefixedFormat(tmdbQuery)) {
+        return makeApiUrl(QStringLiteral("/tv/") + TmdbId::removePrefix(tmdbQuery), locale, queries);
     }
     if (ImdbId::isValidFormat(searchStr)) {
         queries.addQueryItem("external_source", "imdb_id");
