@@ -214,21 +214,37 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
     mediaelch::FileList episodeFiles = episode.files();
     MediaCenterInterface* mediaCenter = Manager::instance()->mediaCenterInterface();
     QString nfo = mediaCenter->nfoFilePath(&episode);
-    QString newNfoFileName = nfo;
+    QString newNfoFileName = QFileInfo(nfo).fileName();
     QString thumbnail = mediaCenter->imageFileName(&episode, ImageType::TvShowEpisodeThumb);
-    QString newThumbnailFileName = thumbnail;
+    QString newThumbnailFileName = QFileInfo(thumbnail).fileName();
     QStringList newEpisodeFiles;
 
+    QMap<QString, QString> extraFilePaths;
     for (const mediaelch::FilePath& file : episode.files()) {
-        QFileInfo info(file.toString());
-        newEpisodeFiles << info.fileName();
+        const QFileInfo info(file.toString());
+        QStringList filters;
+        for (const QString& extra : m_extraFiles.fileGlob) {
+            filters << info.completeBaseName() + extra;
+        }
+        for (const QString& name : info.dir().entryList(filters, QDir::Files | QDir::NoDotAndDotDot)) {
+            const QString path = info.dir().absoluteFilePath(name);
+            extraFilePaths.insert(path, path);
+        }
     }
+
+    const auto updateFiles = [&](const mediaelch::FileList& files) {
+        if (!m_config.dryRun) {
+            for (TvShowEpisode* subEpisode : multiEpisodes) {
+                subEpisode->setFiles(files);
+                persistence.update(subEpisode);
+            }
+        }
+    };
 
     if (!isBluRay && !isDvd && !isDvdWithoutSub && m_config.renameFiles) {
         QString newFileName;
         episodeFiles.clear();
 
-        newEpisodeFiles.clear();
         int partNo = 0;
         const auto videoDetails = episode.streamDetails()->videoDetails();
         renamerData.setVideoDetails(videoDetails);
@@ -252,8 +268,8 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                     if (!Renamer::rename(file.toString(), episodeFileInfo.canonicalPath() + "/" + newFileName)) {
                         m_resultHandler.updateResultStatus(episodeRow, Renamer::RenameResult::Failed);
                         errorOccured = true;
-                    } else {
-                        newEpisodeFiles << newFileName;
+                        episodeFiles << file;
+                        continue;
                     }
                 }
 
@@ -274,16 +290,17 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                             currentDir.canonicalPath() + "/" + newSubName))) {
                         m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                         errorOccured = true;
+                    } else {
+                        extraFilePaths[currentDir.absoluteFilePath(subFileName)] =
+                            currentDir.absoluteFilePath(newSubName);
                     }
                 }
-            } else {
-                newEpisodeFiles << episodeFileInfo.fileName();
             }
             episodeFiles << mediaelch::FilePath(episodeFileInfo.canonicalPath() + "/" + newFileName);
         }
 
         // Rename nfo
-        if (!nfo.isEmpty()) {
+        if (!errorOccured && !nfo.isEmpty()) {
             QString nfoFileName = QFileInfo(nfo).fileName();
             QVector<DataFile> nfoFiles = Settings::instance()->dataFiles(DataFileType::TvShowEpisodeNfo);
             if (!nfoFiles.isEmpty()) {
@@ -295,13 +312,14 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                         m_resultHandler.addResult(nfoFileName, newNfoFileName, Renamer::RenameOperation::Rename);
                     if ((!m_config.dryRun) && (!Renamer::rename(nfo, fiCanonicalPath + "/" + newNfoFileName))) {
                         m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
+                        errorOccured = true;
                     }
                 }
             }
         }
 
         // Rename Thumbnail
-        if (!thumbnail.isEmpty()) {
+        if (!errorOccured && !thumbnail.isEmpty()) {
             QString thumbnailFileName = QFileInfo(thumbnail).fileName();
             QVector<DataFile> thumbnailFiles = Settings::instance()->dataFiles(DataFileType::TvShowEpisodeThumb);
             if (!thumbnailFiles.isEmpty()) {
@@ -315,19 +333,16 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                     if ((!m_config.dryRun)
                         && (!Renamer::rename(thumbnail, fiCanonicalPath + "/" + newThumbnailFileName))) {
                         m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
+                        errorOccured = true;
                     }
                 }
             }
         }
     }
 
-    if (!m_config.dryRun) {
-        QStringList files;
-        for (const QString& file : asConst(newEpisodeFiles)) {
-            files << episodeFileinfo.path() + "/" + file;
-        }
-        episode.setFiles(files);
-        persistence.update(&episode);
+    updateFiles(episodeFiles);
+    if (errorOccured) {
+        return RenameError::Error;
     }
 
     if (useSeasonDirectories) {
@@ -346,6 +361,7 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
             int row = m_resultHandler.addResult(seasonDirName, "", Renamer::RenameOperation::CreateDir);
             if ((!m_config.dryRun) && (!showDir.mkdir(seasonDirName))) {
                 m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
+                return RenameError::Error;
             }
         }
 
@@ -370,28 +386,37 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                         for (const mediaelch::FilePath& file : episode.files()) {
                             newEpisodeFiles << newDir + file.toString().mid(oldDir.length());
                         }
-                        episode.setFiles(newEpisodeFiles);
-                        persistence.update(&episode);
+                        updateFiles(mediaelch::FileList(newEpisodeFiles));
                     }
                 }
             }
         } else if (episodeFileinfo.dir() != seasonDir) {
             newEpisodeFiles.clear();
-            for (const mediaelch::FilePath& fileName : episode.files()) {
+            for (const mediaelch::FilePath& fileName : episodeFiles) {
                 QFileInfo fi(fileName.toString());
                 int row = m_resultHandler.addResult(fi.fileName(), seasonDirName, Renamer::RenameOperation::Move);
                 if (!m_config.dryRun) {
                     if (!Renamer::rename(fileName.toString(), seasonDir.path() + "/" + fi.fileName())) {
                         m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                         errorOccured = true;
+                        newEpisodeFiles << fileName.toString();
                     } else {
                         newEpisodeFiles << seasonDir.path() + "/" + fi.fileName();
                     }
                 }
             }
-            if (!m_config.dryRun) {
-                episode.setFiles(newEpisodeFiles);
-                persistence.update(&episode);
+            updateFiles(mediaelch::FileList(newEpisodeFiles));
+            if (errorOccured) {
+                return RenameError::Error;
+            }
+
+            for (const QString& path : asConst(extraFilePaths)) {
+                const QFileInfo info(path);
+                const int row = m_resultHandler.addResult(info.fileName(), seasonDirName, Renamer::RenameOperation::Move);
+                if (!m_config.dryRun && !Renamer::rename(path, seasonDir.filePath(info.fileName()))) {
+                    m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
+                    errorOccured = true;
+                }
             }
 
             if (!newNfoFileName.isEmpty() && !nfo.isEmpty()) {
@@ -401,6 +426,7 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                     && (!Renamer::rename(
                         fiCanonicalPath + "/" + newNfoFileName, seasonDir.path() + "/" + newNfoFileName))) {
                     m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
+                    errorOccured = true;
                 }
             }
             if (!thumbnail.isEmpty() && !newThumbnailFileName.isEmpty()) {
@@ -410,6 +436,7 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                     && (!Renamer::rename(
                         fiCanonicalPath + "/" + newThumbnailFileName, seasonDir.path() + "/" + newThumbnailFileName))) {
                     m_resultHandler.updateResultStatus(row, RenameResult::Failed);
+                    errorOccured = true;
                 }
             }
         }
