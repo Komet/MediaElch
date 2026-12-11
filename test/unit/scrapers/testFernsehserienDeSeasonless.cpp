@@ -52,6 +52,30 @@ TEST_CASE("FernsehserienDe handles episodes without a season number", "[scraper]
         CHECK(job.hasError());
     }
 
+    SECTION("Season fallback rejects duplicate or missing episode numbers")
+    {
+        const QString invalidEntry = GENERATE(
+            QString(R"(<a data-event-category="liste-episoden" href="/example/folgen/01-other-789" title="Other">)"),
+            QString(R"(<a data-event-category="liste-episoden" href="/example/folgen/no-number-789" title="Other">)"));
+        setGuide(first + second + invalidEntry);
+        SeasonScrapeJob::Config config{show, Locale("de-DE"), {SeasonNumber(1)}, SeasonOrder::Aired,
+            {EpisodeScraperInfo::Title}};
+        FernsehserienDeSeasonScrapeJob job(api, config);
+        test::scrapeSeasonSync(&job, true);
+        CHECK(job.hasError());
+        CHECK_FALSE(job.errorString().isEmpty());
+        CHECK(job.episodes().isEmpty());
+    }
+
+    SECTION("An episode without a number cannot be mapped to season one")
+    {
+        setGuide(R"(<a data-event-category="liste-episoden" href="/example/folgen/no-number-789" title="Other">)");
+        EpisodeIdentifier id("example", SeasonNumber(1), EpisodeNumber::NoEpisode, SeasonOrder::Aired);
+        FernsehserienDeEpisodeScrapeJob job(api, {id, Locale("de-DE"), {EpisodeScraperInfo::Title}});
+        test::scrapeEpisodeSync(&job, true);
+        CHECK(job.hasError());
+    }
+
     SECTION("An unnumbered special is not relabeled in a mixed guide")
     {
         const QString numberedId = "example/folgen/1x01-numbered-999";
