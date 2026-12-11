@@ -67,7 +67,7 @@ void MovieRenamerDialog::renameMovies(QVector<Movie*> movies, const RenamerConfi
         return;
     }
 
-    MovieRenamer renamer(config, this);
+    MovieRenamer renamer(config, *this);
     for (Movie* movie : movies) {
         if (movie->files().isEmpty() || (movie->files().count() > 1 && config.filePatternMulti.isEmpty())) {
             continue;

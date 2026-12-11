@@ -166,7 +166,8 @@ ELCH_NODISCARD bool EpisodeRenamerData::passesCondition(const QString& name) con
 } // namespace mediaelch
 
 
-EpisodeRenamer::EpisodeRenamer(RenamerConfig renamerConfig, RenamerDialog* dialog) : Renamer(renamerConfig, dialog)
+EpisodeRenamer::EpisodeRenamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler) :
+    Renamer(renamerConfig, resultHandler)
 {
 }
 
@@ -245,11 +246,11 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
             helper::sanitizeFileName(newFileName, delimiter);
 
             if (episodeFileInfo.fileName() != newFileName) {
-                const int episodeRow = m_dialog->addResultToTable(
+                const int episodeRow = m_resultHandler.addResult(
                     episodeFileInfo.fileName(), newFileName, Renamer::RenameOperation::Rename);
                 if (!m_config.dryRun) {
                     if (!Renamer::rename(file.toString(), episodeFileInfo.canonicalPath() + "/" + newFileName)) {
-                        m_dialog->setResultStatus(episodeRow, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(episodeRow, Renamer::RenameResult::Failed);
                         errorOccured = true;
                     } else {
                         newEpisodeFiles << newFileName;
@@ -267,11 +268,11 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                     // Replace Delimiter with the one chosen by the user
                     replaceDelimiter(newSubName);
                     const int row =
-                        m_dialog->addResultToTable(subFileName, newSubName, Renamer::RenameOperation::Rename);
+                        m_resultHandler.addResult(subFileName, newSubName, Renamer::RenameOperation::Rename);
                     if ((!m_config.dryRun)
                         && (!Renamer::rename(currentDir.canonicalPath() + "/" + subFileName,
                             currentDir.canonicalPath() + "/" + newSubName))) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                         errorOccured = true;
                     }
                 }
@@ -290,9 +291,10 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                 // Sanitize + Replace Delimiter with the one chosen by the user
                 helper::sanitizeFileName(newNfoFileName, delimiter);
                 if (newNfoFileName != nfoFileName) {
-                    int row = m_dialog->addResultToTable(nfoFileName, newNfoFileName, Renamer::RenameOperation::Rename);
+                    int row =
+                        m_resultHandler.addResult(nfoFileName, newNfoFileName, Renamer::RenameOperation::Rename);
                     if ((!m_config.dryRun) && (!Renamer::rename(nfo, fiCanonicalPath + "/" + newNfoFileName))) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                     }
                 }
             }
@@ -308,11 +310,11 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
                 // Sanitize + Replace Delimiter with the one chosen by the user
                 helper::sanitizeFileName(newThumbnailFileName, delimiter);
                 if (newThumbnailFileName != thumbnailFileName) {
-                    int row = m_dialog->addResultToTable(
+                    int row = m_resultHandler.addResult(
                         thumbnailFileName, newThumbnailFileName, Renamer::RenameOperation::Rename);
                     if ((!m_config.dryRun)
                         && (!Renamer::rename(thumbnail, fiCanonicalPath + "/" + newThumbnailFileName))) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                     }
                 }
             }
@@ -341,9 +343,9 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
 
         QDir seasonDir(showDir.path() + "/" + seasonDirName);
         if (!seasonDir.exists()) {
-            int row = m_dialog->addResultToTable(seasonDirName, "", Renamer::RenameOperation::CreateDir);
+            int row = m_resultHandler.addResult(seasonDirName, "", Renamer::RenameOperation::CreateDir);
             if ((!m_config.dryRun) && (!showDir.mkdir(seasonDirName))) {
-                m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
             }
         }
 
@@ -356,10 +358,10 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
             QDir parentDir = dir;
             parentDir.cdUp();
             if (parentDir != seasonDir) {
-                int row = m_dialog->addResultToTable(dir.dirName(), seasonDirName, Renamer::RenameOperation::Move);
+                int row = m_resultHandler.addResult(dir.dirName(), seasonDirName, Renamer::RenameOperation::Move);
                 if (!m_config.dryRun) {
                     if (!Renamer::rename(dir, seasonDir.absolutePath() + "/" + dir.dirName())) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                         errorOccured = true;
                     } else {
                         newEpisodeFiles.clear();
@@ -377,10 +379,10 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
             newEpisodeFiles.clear();
             for (const mediaelch::FilePath& fileName : episode.files()) {
                 QFileInfo fi(fileName.toString());
-                int row = m_dialog->addResultToTable(fi.fileName(), seasonDirName, Renamer::RenameOperation::Move);
+                int row = m_resultHandler.addResult(fi.fileName(), seasonDirName, Renamer::RenameOperation::Move);
                 if (!m_config.dryRun) {
                     if (!Renamer::rename(fileName.toString(), seasonDir.path() + "/" + fi.fileName())) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                         errorOccured = true;
                     } else {
                         newEpisodeFiles << seasonDir.path() + "/" + fi.fileName();
@@ -393,20 +395,21 @@ EpisodeRenamer::RenameError EpisodeRenamer::renameEpisode(TvShowEpisode& episode
             }
 
             if (!newNfoFileName.isEmpty() && !nfo.isEmpty()) {
-                int row = m_dialog->addResultToTable(newNfoFileName, seasonDirName, Renamer::RenameOperation::Move);
+                int row =
+                    m_resultHandler.addResult(newNfoFileName, seasonDirName, Renamer::RenameOperation::Move);
                 if ((!m_config.dryRun)
                     && (!Renamer::rename(
                         fiCanonicalPath + "/" + newNfoFileName, seasonDir.path() + "/" + newNfoFileName))) {
-                    m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                    m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                 }
             }
             if (!thumbnail.isEmpty() && !newThumbnailFileName.isEmpty()) {
-                int row =
-                    m_dialog->addResultToTable(newThumbnailFileName, seasonDirName, Renamer::RenameOperation::Move);
+                int row = m_resultHandler.addResult(
+                    newThumbnailFileName, seasonDirName, Renamer::RenameOperation::Move);
                 if ((!m_config.dryRun)
                     && (!Renamer::rename(
                         fiCanonicalPath + "/" + newThumbnailFileName, seasonDir.path() + "/" + newThumbnailFileName))) {
-                    m_dialog->setResultStatus(row, RenameResult::Failed);
+                    m_resultHandler.updateResultStatus(row, RenameResult::Failed);
                 }
             }
         }
@@ -433,14 +436,14 @@ Renamer::RenameError EpisodeRenamer::renameTvShow(TvShow& tvShow)
     helper::sanitizeFolderName(newFolderName);
 
     if (newFolderName != dir.dirName()) {
-        const int row = m_dialog->addResultToTable(dir.dirName(), newFolderName, Renamer::RenameOperation::Rename);
+        const int row = m_resultHandler.addResult(dir.dirName(), newFolderName, Renamer::RenameOperation::Rename);
         QDir parentDir(dir.path());
         parentDir.cdUp();
         if (m_config.dryRun) {
             return RenameError::None;
         }
         if (!Renamer::rename(dir, parentDir.absolutePath() + "/" + newFolderName)) {
-            m_dialog->setResultStatus(row, RenameResult::Failed);
+            m_resultHandler.updateResultStatus(row, RenameResult::Failed);
             return RenameError::Error;
         }
         const QString newShowDir = parentDir.absolutePath() + "/" + newFolderName;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "media/FileFilter.h"
+#include "renamer/RenameResultHandler.h"
 
 #include <QDir>
 #include <QString>
@@ -8,7 +9,6 @@
 #include <QVector>
 
 class Movie;
-class RenamerDialog;
 
 
 enum class RenameType : int8_t
@@ -36,24 +36,15 @@ struct RenamerConfig
 class Renamer
 {
 public:
-    enum class RenameResult : int8_t
-    {
-        Failed,
-        Success
-    };
-    enum class RenameOperation : int8_t
-    {
-        CreateDir,
-        Move,
-        Rename
-    };
+    using RenameResult = mediaelch::RenameResult;
+    using RenameOperation = mediaelch::RenameOperation;
     enum class RenameError : int8_t
     {
         None, // Todo: Be more specific about what error occurred
         Error
     };
 
-    Renamer(RenamerConfig config, RenamerDialog* dialog);
+    Renamer(RenamerConfig config, mediaelch::RenameResultHandler& resultHandler);
 
     static QString replace(QString& text, const QString& search, QString replacement);
 
@@ -65,6 +56,6 @@ protected:
 
 protected:
     RenamerConfig m_config;
-    RenamerDialog* m_dialog;
+    mediaelch::RenameResultHandler& m_resultHandler;
     const mediaelch::FileFilter& m_extraFiles;
 };

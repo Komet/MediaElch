@@ -93,7 +93,8 @@ ELCH_NODISCARD bool ConcertRenamerData::passesCondition(const QString& name) con
 } // namespace mediaelch
 
 
-ConcertRenamer::ConcertRenamer(RenamerConfig renamerConfig, RenamerDialog* dialog) : Renamer(renamerConfig, dialog)
+ConcertRenamer::ConcertRenamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler) :
+    Renamer(renamerConfig, resultHandler)
 {
 }
 
@@ -163,9 +164,9 @@ ConcertRenamer::RenameError ConcertRenamer::renameConcert(Concert& concert)
             if (fi.fileName() != newFileName) {
                 if (!m_config.dryRun) {
                     const int row =
-                        m_dialog->addResultToTable(fi.fileName(), newFileName, Renamer::RenameOperation::Rename);
+                        m_resultHandler.addResult(fi.fileName(), newFileName, Renamer::RenameOperation::Rename);
                     if (!Renamer::rename(file.toString(), fi.canonicalPath() + "/" + newFileName)) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                         errorOccured = true;
                         continue;
                     }
@@ -181,11 +182,11 @@ ConcertRenamer::RenameError ConcertRenamer::renameConcert(Concert& concert)
                     QString newBaseName = newFileName.left(newFileName.lastIndexOf("."));
                     QString newSubName = newBaseName + subSuffix;
                     const int row =
-                        m_dialog->addResultToTable(subFileName, newSubName, Renamer::RenameOperation::Rename);
+                        m_resultHandler.addResult(subFileName, newSubName, Renamer::RenameOperation::Rename);
                     if ((!m_config.dryRun)
                         && (!Renamer::rename(currentDir.canonicalPath() + "/" + subFileName,
                             currentDir.canonicalPath() + "/" + newSubName))) {
-                        m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
                     }
                 }
             } else {
@@ -215,13 +216,13 @@ ConcertRenamer::RenameError ConcertRenamer::renameConcert(Concert& concert)
                 return;
             }
 
-            int row = m_dialog->addResultToTable(fileName, newDataFileName, Renamer::RenameOperation::Rename);
+            int row = m_resultHandler.addResult(fileName, newDataFileName, Renamer::RenameOperation::Rename);
             if (m_config.dryRun) {
                 return;
             }
 
             if (!Renamer::rename(filePath, fiCanonicalPath + "/" + newDataFileName)) {
-                m_dialog->setResultStatus(row, Renamer::RenameResult::Failed);
+                m_resultHandler.updateResultStatus(row, Renamer::RenameResult::Failed);
             }
         };
 
@@ -247,7 +248,7 @@ ConcertRenamer::RenameError ConcertRenamer::renameConcert(Concert& concert)
         helper::sanitizeFolderName(newFolderName, delimiter);
 
         if (dir.dirName() != newFolderName) {
-            renameRow = m_dialog->addResultToTable(dir.dirName(), newFolderName, Renamer::RenameOperation::Rename);
+            renameRow = m_resultHandler.addResult(dir.dirName(), newFolderName, Renamer::RenameOperation::Rename);
         }
     }
 
@@ -257,7 +258,7 @@ ConcertRenamer::RenameError ConcertRenamer::renameConcert(Concert& concert)
         QDir parentDir(dir.path());
         parentDir.cdUp();
         if (!Renamer::rename(dir, parentDir.path() + "/" + newFolderName)) {
-            m_dialog->setResultStatus(renameRow, Renamer::RenameResult::Failed);
+            m_resultHandler.updateResultStatus(renameRow, Renamer::RenameResult::Failed);
             errorOccured = true;
         } else {
             newConcertFolder = parentDir.path() + "/" + newFolderName;

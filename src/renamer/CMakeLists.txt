@@ -4,6 +4,7 @@ add_library(
   ConcertRenamer.cpp
   EpisodeRenamer.cpp
   Renamer.cpp
+  RenameResultHandler.h
   PlaceholderParser.cpp
   RenamerPlaceholders.cpp
   RenamerUtils.cpp

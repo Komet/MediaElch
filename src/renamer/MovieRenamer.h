@@ -6,7 +6,6 @@
 #include "globals/Helper.h"
 #include "media/StreamDetails.h"
 
-class RenamerDialog;
 class Movie;
 
 namespace mediaelch {
@@ -48,6 +47,6 @@ private:
 class MovieRenamer : public Renamer
 {
 public:
-    MovieRenamer(RenamerConfig renamerConfig, RenamerDialog* dialog);
+    MovieRenamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler);
     RenameError renameMovie(Movie& movie);
 };

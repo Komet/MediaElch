@@ -25,14 +25,12 @@ QString renamerTypeToString(RenameType type)
 
 /**
  * \brief Renamer base class for renaming files according to given patterns.
- *        Note: Currently RenamerDialog is required as a parameter. This may
- *        change in the future.
  * \param renamerConfig Configuration on pattern, etc. used by this renamer
- * \param dialog RenamerDialog that is notified on failure.
+ * \param resultHandler Receives operation results and status updates.
  */
-Renamer::Renamer(RenamerConfig renamerConfig, RenamerDialog* dialog) :
+Renamer::Renamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler) :
     m_config(std::move(renamerConfig)),
-    m_dialog{dialog},
+    m_resultHandler{resultHandler},
     m_extraFiles(Settings::instance()->advanced()->subtitleFilters())
 {
 }
