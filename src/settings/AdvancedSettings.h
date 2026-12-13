@@ -39,7 +39,6 @@ public:
 
     bool useFirstStudioOnly() const;
     bool portableMode() const;
-    int bookletCut() const;
     bool writeThumbUrlsToNfo() const;
     mediaelch::ThumbnailDimensions episodeThumbnailDimensions() const;
 
@@ -73,7 +72,6 @@ private:
     mediaelch::ThumbnailDimensions m_episodeThumbnailDimensions;
     QVector<QRegularExpression> m_fileExcludes;
     QVector<QRegularExpression> m_folderExcludes;
-    int m_bookletCut = 2;
     bool m_portableMode = false;
     bool m_writeThumbUrlsToNfo = true;
     bool m_useFirstStudioOnly = false;
