@@ -41,7 +41,8 @@ TEST_CASE("TMDb TV search accepts movie-style ID prefixes", "[TmdbTv][search]")
 
     SECTION("Titles and invalid IDs remain title searches")
     {
-        const QString query = GENERATE(QString("1899"), QString("id0"), QString("idtmdb1"), QString("id1abc"));
+        const QString query = GENERATE(QString("1899"), QString("id0"), QString("idtmdb1"), QString("id1abc"),
+            QString("identifier something"), QString("identity"));
         TvSearchApiStub api;
         TmdbTvShowSearchJob job(api, {query, Locale::English, false});
         job.doStart();
@@ -56,5 +57,13 @@ TEST_CASE("TMDb TV search accepts movie-style ID prefixes", "[TmdbTv][search]")
         job.doStart();
         CHECK(api.request.path() == "/3/find/tt1234567");
         CHECK(QUrlQuery(api.request).queryItemValue("external_source") == "imdb_id");
+    }
+
+    SECTION("The API still recognizes TVDb IDs for external lookups")
+    {
+        TvSearchApiStub api;
+        api.searchForShow(Locale::English, "id3251", false, [](QJsonDocument, ScraperError) {});
+        CHECK(api.request.path() == "/3/find/id3251");
+        CHECK(QUrlQuery(api.request).queryItemValue("external_source") == "tvdb_id");
     }
 }

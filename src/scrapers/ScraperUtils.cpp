@@ -33,4 +33,15 @@ QString normalizeFromHtml(const QString& str)
     return withoutHtml;
 }
 
+bool isGenericMovieSearchId(const QString& query)
+{
+    static const QRegularExpression idPattern(QStringLiteral("^id\\d+$"));
+    return idPattern.match(query).hasMatch();
+}
+
+QString removeGenericMovieSearchIdPrefix(const QString& query)
+{
+    return isGenericMovieSearchId(query) ? query.mid(2) : QString{};
+}
+
 } // namespace mediaelch

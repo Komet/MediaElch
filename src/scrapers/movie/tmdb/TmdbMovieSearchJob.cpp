@@ -1,5 +1,6 @@
 #include "scrapers/movie/tmdb/TmdbMovieSearchJob.h"
 
+#include "scrapers/ScraperUtils.h"
 #include "scrapers/tmdb/TmdbApi.h"
 
 #include <QJsonArray>
@@ -30,7 +31,7 @@ void TmdbMovieSearchJob::doStart()
     QString includeAdult = config().includeAdult ? "true" : "false";
 
     const bool isSearchByImdbId = QRegularExpression("^tt\\d+$").match(searchStr).hasMatch();
-    const bool isSearchByTmdbId = QRegularExpression("^id\\d+$").match(searchStr).hasMatch();
+    const bool isSearchByTmdbId = isGenericMovieSearchId(searchStr);
 
     if (isSearchByImdbId) {
         QUrl newUrl(m_api.getMovieUrl(searchStr,
@@ -40,7 +41,7 @@ void TmdbMovieSearchJob::doStart()
         url.swap(newUrl);
 
     } else if (isSearchByTmdbId) {
-        QUrl newUrl(m_api.getMovieUrl(searchStr.mid(2),
+        QUrl newUrl(m_api.getMovieUrl(removeGenericMovieSearchIdPrefix(searchStr),
             config().locale,
             TmdbApi::ApiMovieDetails::INFOS,
             TmdbApi::UrlParameterMap{{TmdbApi::ApiUrlParameter::INCLUDE_ADULT, includeAdult}}));
