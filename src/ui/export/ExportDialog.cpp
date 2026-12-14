@@ -29,7 +29,7 @@ int ExportDialog::exec()
 {
     resetProgress();
 
-    QVector<ExportTemplate*> templates = ExportTemplateLoader::instance()->installedTemplates();
+    QVector<ExportTemplate*> templates = Manager::instance()->exportTemplateLoader()->installedTemplates();
     ui->btnExport->setEnabled(!templates.isEmpty());
 
     if (templates.isEmpty()) {
@@ -59,7 +59,7 @@ void ExportDialog::onBtnExport()
         return;
     }
 
-    ExportTemplate* exportTemplate = ExportTemplateLoader::instance()->getTemplateByIdentifier(themeName());
+    ExportTemplate* exportTemplate = Manager::instance()->exportTemplateLoader()->getTemplateByIdentifier(themeName());
     if (exportTemplate == nullptr) {
         warnAboutInvalidTheme();
         return;
@@ -111,7 +111,7 @@ void ExportDialog::onThemeChanged()
 {
     resetProgress();
 
-    ExportTemplate* exportTemplate = ExportTemplateLoader::instance()->getTemplateByIdentifier(themeName());
+    ExportTemplate* exportTemplate = Manager::instance()->exportTemplateLoader()->getTemplateByIdentifier(themeName());
     if (exportTemplate == nullptr) {
         warnAboutInvalidTheme();
         return;

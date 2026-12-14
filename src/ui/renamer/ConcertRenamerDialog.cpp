@@ -66,7 +66,7 @@ void ConcertRenamerDialog::renameConcerts(QVector<Concert*> concerts, const Rena
         return;
     }
 
-    ConcertRenamer renamer(config, this);
+    ConcertRenamer renamer(config, *this);
 
     for (Concert* concert : concerts) {
         if (concert->files().isEmpty() || (concert->files().count() > 1 && config.filePatternMulti.isEmpty())) {

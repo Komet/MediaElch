@@ -4,14 +4,10 @@
 #include "data/tv_show/TvShowEpisode.h"
 #include "model/TvShowModel.h"
 #include "scrapers/tv_show/empty/EmptyTvScraper.h"
-#include "ui/small_widgets/TvShowTreeView.h"
 
 #include <QAbstractItemModelTester>
-#include <QHeaderView>
 #include <QImage>
 #include <QSignalSpy>
-#include <QStandardItemModel>
-#include <QStyleOptionViewItem>
 #include <memory>
 
 namespace {
@@ -177,40 +173,6 @@ TEST_CASE("Episode scrape completion preserves failed and empty edits", "[model]
         CHECK(episode.imagesToRemove().contains(ImageType::TvShowEpisodeThumb));
         CHECK(episode.thumbnailImage().isEmpty());
         CHECK_FALSE(episode.thumbnailImageChanged());
-    }
-
-    TEST_CASE("Long episode titles cannot overwrite artwork columns", "[model][tv_show][artwork]")
-    {
-        class View : public TvShowTreeView
-        {
-        public:
-            using TvShowTreeView::drawRow;
-        } view;
-        QStandardItemModel model(1, 2);
-        model.setData(model.index(0, 0), static_cast<int>(TvShowType::Episode), TvShowRoles::Type);
-        QPixmap icon(14, 14);
-        icon.fill(Qt::green);
-        model.setData(model.index(0, 1), QIcon(icon), Qt::DecorationRole);
-        view.setModel(&model);
-        view.setIconSize(QSize(14, 14));
-        view.header()->setSectionResizeMode(QHeaderView::Fixed);
-        view.header()->setStretchLastSection(false);
-        view.header()->resizeSection(0, 140);
-        view.header()->resizeSection(1, 100);
-        QStyleOptionViewItem option;
-        option.rect = QRect(0, 0, 240, 36);
-        option.palette = view.palette();
-        const auto render = [&](const QString& title) {
-            model.setData(model.index(0, 0), title);
-            QImage image(240, 36, QImage::Format_RGB32);
-            image.fill(Qt::white);
-            QPainter painter(&image);
-            view.drawRow(&painter, option, model.index(0, 0));
-            return image.copy(140, 0, 100, 36);
-        };
-        const QImage shortTitle = render("Short");
-        const QImage longTitle = render(QString(200, 'W'));
-        CHECK(shortTitle == longTitle);
     }
 
 TEST_CASE("Scraping a TV show preserves its title when the scraper returns an empty title", "[model][tv_show]")

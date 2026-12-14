@@ -4,6 +4,7 @@
 #include "globals/Globals.h"
 #include "globals/Helper.h"
 #include "log/Log.h"
+#include "media/MediaInfoFile.h"
 #include "media_center/MediaCenterInterface.h"
 #include "model/tv_show/EpisodeModelItem.h"
 #include "model/tv_show/TvShowUtils.h"
@@ -202,7 +203,9 @@ bool TvShowEpisode::loadData(MediaCenterInterface* mediaCenterInterface, bool re
 
 bool TvShowEpisode::loadStreamDetailsFromFile()
 {
-    const bool success = m_streamDetails->loadStreamDetails();
+    const AdvancedSettings& advanced = *Settings::instance()->advanced();
+    const mediaelch::MediaInfoConfig mediaInfoConfig{advanced.audioCodecMappings(), advanced.videoCodecMappings()};
+    const bool success = m_streamDetails->loadStreamDetails(mediaInfoConfig);
     if (success) {
         setChanged(true);
     }

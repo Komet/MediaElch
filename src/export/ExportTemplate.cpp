@@ -2,12 +2,12 @@
 
 #include "Version.h"
 #include "log/Log.h"
-#include "settings/Settings.h"
 
 #include <QDir>
 #include <QStringList>
 
-ExportTemplate::ExportTemplate(QObject* parent) : QObject(parent)
+ExportTemplate::ExportTemplate(mediaelch::DirectoryPath templatesDirectory, QObject* parent) :
+    QObject(parent), m_templatesDirectory{std::move(templatesDirectory)}
 {
 }
 
@@ -256,7 +256,7 @@ mediaelch::DirectoryPath ExportTemplate::getTemplateLocation()
     if (m_directory.isValid()) {
         return m_directory;
     }
-    return Settings::instance()->exportTemplatesDir().subDir(identifier());
+    return m_templatesDirectory.subDir(identifier());
 }
 
 void ExportTemplate::copyTo(mediaelch::DirectoryPath path)

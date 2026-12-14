@@ -74,7 +74,7 @@ void TvShowRenamerDialog::renameEpisodes(QVector<TvShowEpisode*> episodes, const
         return;
     }
 
-    EpisodeRenamer renamer(config, this);
+    EpisodeRenamer renamer(config, *this);
     QVector<TvShowEpisode*> episodesRenamed;
 
     for (TvShowEpisode* episode : episodes) {
@@ -103,7 +103,7 @@ void TvShowRenamerDialog::renameTvShows(const QVector<TvShow*>& shows, const Ren
         return;
     }
 
-    EpisodeRenamer renamer(config, this);
+    EpisodeRenamer renamer(config, *this);
 
     for (TvShow* show : shows) {
         if (show->hasChanged()) {

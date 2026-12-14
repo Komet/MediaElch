@@ -127,7 +127,7 @@ void AdvancedSettingsXmlReader::parseSettings(const QString& xmlSource)
             }
 
         } else if (m_xml.name() == QLatin1String("bookletCut")) {
-            expectInt(m_settings.m_bookletCut);
+            m_xml.skipCurrentElement(); // legacy; was never really supported
 
         } else if (m_xml.name() == QLatin1String("sorttokens")) {
             loadSortTokens();

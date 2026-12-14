@@ -232,10 +232,6 @@ bool AdvancedSettings::portableMode() const
 #endif
 }
 
-int AdvancedSettings::bookletCut() const
-{
-    return m_bookletCut;
-}
 
 bool AdvancedSettings::writeThumbUrlsToNfo() const
 {
@@ -321,7 +317,6 @@ QDebug operator<<(QDebug dbg, const AdvancedSettings& settings)
     out << "    episodeThumb dimensions: " << nl;
     out << "        width:               " << settings.m_episodeThumbnailDimensions.width << nl;
     out << "        height:              " << settings.m_episodeThumbnailDimensions.height << nl;
-    out << "    bookletCut:              " << settings.m_bookletCut << nl;
     out << "    useFirstStudioOnly:      " << (settings.m_useFirstStudioOnly ? "true" : "false") << nl;
     out << "    file exclude patterns:   " << nl;
     printRegExList(settings.m_fileExcludes);

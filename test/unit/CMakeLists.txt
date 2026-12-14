@@ -45,9 +45,11 @@ target_sources(
     renamer/testPlaceholderParser.cpp
     renamer/testRenamer.cpp
     scrapers/testImdbTvEpisodeParser.cpp
+    scrapers/testFernsehserienDeSeasonless.cpp
     scrapers/custom_movie_scraper/StubMovieScraper.cpp
     scrapers/custom_movie_scraper/testCustomMovieScraper.cpp
     scrapers/testTmdbMovieSearchJob.cpp
+    scrapers/testTmdbTvShowSearchJob.cpp
     scrapers/testMovieMerger.cpp
     scrapers/testScraperUtils.cpp
     settings/testAdvancedSettings.cpp
@@ -57,7 +59,6 @@ target_sources(
     tv_shows/testTvMazeId.cpp
     tv_shows/testEpisodeNumber.cpp
     tv_shows/testSeasonNumber.cpp
-    ui/testTheme.cpp
     utils/testMath.cpp
     utils/testContainers.cpp
     utils/testContainersHelpers.cpp

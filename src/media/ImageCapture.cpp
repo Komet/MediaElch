@@ -18,10 +18,11 @@ bool ImageCapture::captureImage(FilePath file,
     StreamDetails* streamDetails,
     ThumbnailDimensions dim,
     QImage& img,
+    const MediaInfoConfig& config,
     bool cropFromCenter)
 {
     if (streamDetails->videoDetails().value(StreamDetails::VideoDetails::DurationInSeconds, nullptr) == nullptr) {
-        const bool success = streamDetails->loadStreamDetails();
+        const bool success = streamDetails->loadStreamDetails(config);
 
         if (!success || //
             streamDetails->videoDetails().value(StreamDetails::VideoDetails::DurationInSeconds, nullptr) == nullptr) {

@@ -12,8 +12,7 @@ class ExportTemplateLoader : public QObject
 {
     Q_OBJECT
 public:
-    explicit ExportTemplateLoader(QObject* parent = nullptr);
-    static ExportTemplateLoader* instance(QObject* parent = nullptr);
+    explicit ExportTemplateLoader(mediaelch::DirectoryPath templatesDirectory, QObject* parent = nullptr);
     QVector<ExportTemplate*> installedTemplates();
     ExportTemplate* getTemplateByIdentifier(QString identifier);
 
@@ -32,6 +31,7 @@ private slots:
     void onDownloadTemplateFinished();
 
 private:
+    mediaelch::DirectoryPath m_templatesDirectory;
     mediaelch::network::NetworkManager m_network;
     QVector<ExportTemplate*> m_localTemplates;
     QVector<ExportTemplate*> m_remoteTemplates;
@@ -47,7 +47,7 @@ private:
 namespace mediaelch {
 namespace exports {
 
-ExportTemplate* parseTemplate(QXmlStreamReader& xml, QObject* parent);
+ExportTemplate* parseTemplate(QXmlStreamReader& xml, DirectoryPath templatesDirectory, QObject* parent);
 
 }
 } // namespace mediaelch

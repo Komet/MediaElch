@@ -2,6 +2,7 @@
 
 #include "media/Path.h"
 
+#include <QHash>
 #include <QString>
 #include <chrono>
 #include <memory>
@@ -44,12 +45,22 @@ static QString fromMediaInfoString(typename std::enable_if_t<std::is_same<wchar_
 #define QString2MI(_DATA) toMediaInfoString<MediaInfoDLL::Char>(_DATA)
 
 
+namespace mediaelch {
+
+struct MediaInfoConfig
+{
+    QHash<QString, QString> audioCodecMappings;
+    QHash<QString, QString> videoCodecMappings;
+};
+
+} // namespace mediaelch
+
 /// Represents a single media file whose information we want to get using MediaInfo.
 /// Essentially just a wrapper with some sanity checks.
 class MediaInfoFile
 {
 public:
-    MediaInfoFile(const QString& filepath);
+    MediaInfoFile(const QString& filepath, mediaelch::MediaInfoConfig config);
     ~MediaInfoFile();
 
     static bool hasMediaInfo();
@@ -90,5 +101,6 @@ private:
     // We don't want the MediaInfoLib include here so we avoid it by
     // using the forward declaration of the class MediaInfo
     std::unique_ptr<MediaInfoDLL::MediaInfo> m_mediaInfo;
+    mediaelch::MediaInfoConfig m_config;
     bool m_isReady = false;
 };

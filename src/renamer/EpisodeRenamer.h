@@ -5,7 +5,6 @@
 #include "globals/Helper.h"
 #include "media/StreamDetails.h"
 
-class RenamerDialog;
 class TvShowEpisode;
 class TvShow;
 
@@ -72,7 +71,7 @@ private:
 class EpisodeRenamer : public Renamer
 {
 public:
-    EpisodeRenamer(RenamerConfig renamerConfig, RenamerDialog* dialog);
+    EpisodeRenamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler);
     RenameError renameEpisode(TvShowEpisode& episode, QVector<TvShowEpisode*>& episodesRenamed);
     RenameError renameTvShow(TvShow& tvShow);
 };

@@ -13,8 +13,6 @@
 #include <QDir>
 #include <QFileInfo>
 
-#include <algorithm>
-
 namespace mediaelch {
 
 MovieRenamerPlaceholders::~MovieRenamerPlaceholders() = default;
@@ -107,7 +105,8 @@ ELCH_NODISCARD bool MovieRenamerData::passesCondition(const QString& name) const
 
 } // namespace mediaelch
 
-MovieRenamer::MovieRenamer(RenamerConfig renamerConfig, RenamerDialog* dialog) : Renamer(renamerConfig, dialog)
+MovieRenamer::MovieRenamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler) :
+    Renamer(renamerConfig, resultHandler)
 {
 }
 
@@ -168,11 +167,34 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
         const auto videoDetails = movie.streamDetails()->videoDetails();
         renamerData.setVideoDetails(videoDetails);
         const auto& files = movie.files();
+        const auto trackedSubtitles = movie.subtitles();
+        QMap<Subtitle*, QStringList> originalSubtitleFiles;
+        for (Subtitle* subtitle : trackedSubtitles) {
+            originalSubtitleFiles.insert(subtitle, subtitle->files());
+        }
+
         for (const mediaelch::FilePath& file : files) {
             newFileName = (files.count() == 1) ? m_config.filePattern : m_config.filePatternMulti;
             QFileInfo fi(file.toString());
             QString baseName = fi.completeBaseName();
             QDir currentDir = fi.dir();
+
+            const auto belongsToVideo = [&](const QFileInfo& subtitleInfo) {
+                const QString subtitleBase = subtitleInfo.completeBaseName();
+                if (subtitleBase != baseName && !subtitleBase.startsWith(baseName + '.')) {
+                    return false;
+                }
+                // A dotted part name must win over its shorter prefix.
+                for (const auto& otherFile : files) {
+                    const QFileInfo otherInfo(otherFile.toString());
+                    const QString otherBase = otherInfo.completeBaseName();
+                    if (otherInfo.dir() == currentDir && otherBase.size() > baseName.size()
+                        && (subtitleBase == otherBase || subtitleBase.startsWith(otherBase + '.'))) {
+                        return false;
+                    }
+                }
+                return true;
+            };
 
             renamerData.setPartNo(++partNo);
             renamerData.setExtension(fi.suffix());
@@ -183,11 +205,14 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
 
             if (fi.fileName() != newFileName) {
                 {
-                    const int row = m_dialog->addResultToTable(fi.fileName(), newFileName, RenameOperation::Rename);
+                    const int row =
+                        m_resultHandler.addResult(fi.fileName(), newFileName, RenameOperation::Rename);
                     if (!m_config.dryRun) {
                         if (!rename(file.toString(), fi.canonicalPath() + "/" + newFileName)) {
-                            m_dialog->setResultStatus(row, RenameResult::Failed);
+                            m_resultHandler.updateResultStatus(row, RenameResult::Failed);
                             errorOccurred = true;
+                            newMovieFiles.append(fi.fileName());
+                            FilmFiles.append(fi.fileName());
                             continue;
                         }
                         FilmFiles.append(newFileName);
@@ -205,12 +230,12 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                     newTrailerFileName =
                         newTrailerFileName.left(newTrailerFileName.lastIndexOf(".")) + "-trailer." + trailer.suffix();
                     if (trailer.fileName() != newTrailerFileName) {
-                        const int row =
-                            m_dialog->addResultToTable(trailer.fileName(), newTrailerFileName, RenameOperation::Rename);
+                        const int row = m_resultHandler.addResult(
+                            trailer.fileName(), newTrailerFileName, RenameOperation::Rename);
                         if (!m_config.dryRun) {
                             if (!rename(fi.canonicalPath() + "/" + trailerFile,
                                     fi.canonicalPath() + "/" + newTrailerFileName)) {
-                                m_dialog->setResultStatus(row, RenameResult::Failed);
+                                m_resultHandler.updateResultStatus(row, RenameResult::Failed);
                             } else {
                                 FilmFiles.append(newTrailerFileName);
                             }
@@ -236,17 +261,25 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                 }
 
                 QStringList subtitleFiles = currentDir.entryList(subtitlePatterns, QDir::Files | QDir::NoDotAndDotDot);
-                subtitleFiles.erase(
-                    std::remove_if(subtitleFiles.begin(),
-                        subtitleFiles.end(),
-                        [&baseName](const QString& fileName) {
-                            return !mediaelch::fileNameMatchesBaseName(fileName, baseName);
-                        }),
-                    subtitleFiles.end());
                 QList<Subtitle*> detectedSubtitles;
 
                 for (const QString& subtitleFile : subtitleFiles) {
                     QFileInfo subInfo(fi.canonicalPath() + "/" + subtitleFile);
+                    if (!belongsToVideo(subInfo)) {
+                        continue;
+                    }
+
+                    // Tracked subtitles are handled below, using their original filenames.
+                    bool tracked = false;
+                    for (const auto& originalFiles : asConst(originalSubtitleFiles)) {
+                        if (originalFiles.contains(subtitleFile)) {
+                            tracked = true;
+                            break;
+                        }
+                    }
+                    if (tracked) {
+                        continue;
+                    }
 
                     // Extract the part between the original basename and the extension
                     // This could be language codes like ".en" or ".eng" or nothing
@@ -257,26 +290,22 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                         newFileName.left(newFileName.lastIndexOf(".")) + middlePart + "." + subInfo.suffix();
 
                     if (subtitleFile != newSubName) {
-                        const int row = m_dialog->addResultToTable(subtitleFile, newSubName, RenameOperation::Rename);
+                        const int row =
+                            m_resultHandler.addResult(subtitleFile, newSubName, RenameOperation::Rename);
                         if (!m_config.dryRun) {
                             if (!rename(
                                     fi.canonicalPath() + "/" + subtitleFile, fi.canonicalPath() + "/" + newSubName)) {
-                                m_dialog->setResultStatus(row, RenameResult::Failed);
+                                m_resultHandler.updateResultStatus(row, RenameResult::Failed);
+                                errorOccurred = true;
                             } else {
                                 FilmFiles.append(newSubName);
 
                                 // Check if this subtitle is already tracked in the movie object
                                 bool subtitleTracked = false;
                                 for (Subtitle* sub : movie.subtitles()) {
-                                    QStringList trackedFiles = sub->files();
-                                    const int trackedIndex = trackedFiles.indexOf(subtitleFile);
-                                    if (trackedIndex >= 0) {
-                                        trackedFiles[trackedIndex] = newSubName;
-                                        sub->setFiles(trackedFiles, false);
-                                        movie.setChanged(true);
+                                    if (sub->files().contains(subtitleFile)) {
                                         subtitleTracked = true;
-                                    } else if (sub->files().contains(newSubName)) {
-                                        subtitleTracked = true;
+                                        break;
                                     }
                                 }
 
@@ -332,7 +361,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                 }
 
                 bool hasChangedSubTitles = false;
-                for (Subtitle* subtitle : movie.subtitles()) {
+                for (Subtitle* subtitle : trackedSubtitles) {
                     QString subFileName = QFileInfo(newFileName).completeBaseName();
                     if (!subtitle->language().isEmpty()) {
                         subFileName.append("." + subtitle->language());
@@ -341,38 +370,35 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                         subFileName.append(".forced");
                     }
 
-                    QStringList newSubFiles;
-                    bool hasCurrentNewName = false;
-                    for (const QString& subFile : subtitle->files()) {
-                        if (!mediaelch::fileNameMatchesBaseName(subFile, baseName)) {
-                            newSubFiles << subFile;
+                    const auto& originalFiles = originalSubtitleFiles[subtitle];
+                    QStringList newSubFiles = subtitle->files();
+                    for (int i = 0; i < originalFiles.size(); ++i) {
+                        const QString& subFile = originalFiles[i];
+                        const QFileInfo subFi(fi.canonicalPath() + "/" + subFile);
+                        if (files.size() > 1 && !belongsToVideo(subFi)) {
                             continue;
                         }
 
-                        QFileInfo subFi(fi.canonicalPath() + "/" + subFile);
-                        QString newSubFileName = subFileName + "." + subFi.suffix();
+                        const QString newSubFileName = subFileName + "." + subFi.suffix();
                         if (subFile == newSubFileName) {
-                            newSubFiles << subFile;
                             FilmFiles.append(subFile);
+                            continue;
+                        }
+
+                        const int row = m_resultHandler.addResult(subFile, newSubFileName, RenameOperation::Rename);
+                        if (m_config.dryRun) {
+                            FilmFiles.append(newSubFileName);
+                        } else if (!rename(subFi.absoluteFilePath(), fi.canonicalPath() + "/" + newSubFileName)) {
+                            m_resultHandler.updateResultStatus(row, RenameResult::Failed);
+                            errorOccurred = true;
                         } else {
-                            hasCurrentNewName = true;
-                            int row = m_dialog->addResultToTable(subFile, newSubFileName, RenameOperation::Rename);
-                            if (!m_config.dryRun) {
-                                if (!rename(fi.canonicalPath() + "/" + subFile,
-                                        fi.canonicalPath() + "/" + newSubFileName)) {
-                                    newSubFiles << subFile;
-                                    m_dialog->setResultStatus(row, RenameResult::Failed);
-                                } else {
-                                    newSubFiles << newSubFileName;
-                                    FilmFiles.append(newSubFileName);
-                                    hasChangedSubTitles = true;
-                                }
-                            } else {
-                                FilmFiles.append(newSubFileName);
-                            }
+                            newSubFiles[i] = newSubFileName;
+                            FilmFiles.append(newSubFileName);
+                            hasChangedSubTitles = true;
                         }
                     }
-                    if (hasCurrentNewName && !m_config.dryRun) {
+
+                    if (!m_config.dryRun && newSubFiles != subtitle->files()) {
                         subtitle->setFiles(newSubFiles, false);
                     }
                 }
@@ -416,7 +442,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
                 return;
             }
 
-            int row = m_dialog->addResultToTable(fileName, newDataFileName, RenameOperation::Rename);
+            int row = m_resultHandler.addResult(fileName, newDataFileName, RenameOperation::Rename);
             if (m_config.dryRun) {
                 FilmFiles.append(newDataFileName);
                 return;
@@ -425,7 +451,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
             if (rename(filePath, fiCanonicalPath + "/" + newDataFileName)) {
                 FilmFiles.append(newDataFileName);
             } else {
-                m_dialog->setResultStatus(row, RenameResult::Failed);
+                m_resultHandler.updateResultStatus(row, RenameResult::Failed);
             }
         };
 
@@ -459,7 +485,7 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
         helper::sanitizeFolderName(newFolderName, newDelimiter);
 
         if (dir.dirName() != newFolderName) {
-            renameRow = m_dialog->addResultToTable(dir.dirName(), newFolderName, RenameOperation::Rename);
+            renameRow = m_resultHandler.addResult(dir.dirName(), newFolderName, RenameOperation::Rename);
         }
     }
     // create dir for new dir structure
@@ -475,9 +501,10 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
             newFolderName = mediaelch::uniqueDirectoryName(dir, newFolderName);
 
             if (!m_config.dryRun) {
-                const int row = m_dialog->addResultToTable(dir.dirName(), newFolderName, RenameOperation::CreateDir);
+                const int row =
+                    m_resultHandler.addResult(dir.dirName(), newFolderName, RenameOperation::CreateDir);
                 if (!dir.mkdir(newFolderName)) {
-                    m_dialog->setResultStatus(row, RenameResult::Failed);
+                    m_resultHandler.updateResultStatus(row, RenameResult::Failed);
                     return RenameError::Error;
                 }
                 newMovieFolder = dir.path() + "/" + newFolderName;
@@ -486,16 +513,16 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
             for (const QString& fileName : FilmFiles) {
                 QFileInfo fi(fileName);
                 if (dir.dirName() != newFolderName) {
-                    const int row = m_dialog->addResultToTable(fi.fileName(),
+                    const int row = m_resultHandler.addResult(fi.fileName(),
                         dir.dirName() + "/" + newFolderName + "/" + fi.fileName(),
                         RenameOperation::Move);
-                    m_dialog->appendResultText(QObject::tr(R"(<b>Move File</b> "%1" to "%2")")
+                    m_resultHandler.appendMessage(QObject::tr(R"(<b>Move File</b> "%1" to "%2")")
                             .arg(fi.fileName())
                             .arg(dir.dirName() + "/" + newFolderName + "/" + fi.fileName()));
                     if ((!m_config.dryRun)
                         && (!rename(dir.absolutePath() + "/" + fileName,
                             dir.absolutePath() + "/" + newFolderName + "/" + fi.fileName()))) {
-                        m_dialog->setResultStatus(row, RenameResult::Failed);
+                        m_resultHandler.updateResultStatus(row, RenameResult::Failed);
                     }
                 }
             }
@@ -507,14 +534,14 @@ MovieRenamer::RenameError MovieRenamer::renameMovie(Movie& movie)
         QDir parentDir(dir.path());
         parentDir.cdUp();
         if (!rename(dir, parentDir.path() + "/" + newFolderName)) {
-            m_dialog->setResultStatus(renameRow, RenameResult::Failed);
+            m_resultHandler.updateResultStatus(renameRow, RenameResult::Failed);
             errorOccurred = true;
         } else {
             newMovieFolder = parentDir.path() + "/" + newFolderName;
         }
     }
 
-    if (!errorOccurred && !m_config.dryRun) {
+    if (!m_config.dryRun) {
         QStringList files;
         for (const QString& file : newMovieFiles) {
             QString f = newMovieFolder;

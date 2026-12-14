@@ -1,6 +1,7 @@
 #pragma once
 
 #include "renamer/PlaceholderParser.h"
+#include "renamer/RenameResultHandler.h"
 #include "renamer/Renamer.h"
 #include "utils/Meta.h"
 
@@ -13,7 +14,7 @@ namespace Ui {
 class RenamerDialog;
 }
 
-class RenamerDialog : public QDialog
+class RenamerDialog : public QDialog, public mediaelch::RenameResultHandler
 {
     Q_OBJECT
 
@@ -23,9 +24,9 @@ public:
 
     ELCH_NODISCARD bool renameErrorOccurred() const;
 
-    int addResultToTable(const QString& oldFileName, const QString& newFileName, Renamer::RenameOperation operation);
-    void setResultStatus(int row, Renamer::RenameResult result);
-    void appendResultText(QString str);
+    int addResult(const QString& oldFileName, const QString& newFileName, mediaelch::RenameOperation kind) override;
+    void updateResultStatus(int entry, mediaelch::RenameResult result) override;
+    void appendMessage(QString text) override;
 
 public slots:
     int exec() override;

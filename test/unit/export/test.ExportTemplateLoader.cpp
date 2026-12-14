@@ -2,6 +2,9 @@
 
 #include "src/export/ExportTemplateLoader.h"
 
+#include <QFile>
+#include <QTemporaryDir>
+
 
 TEST_CASE("ExportTemplateLoader", "[export]")
 {
@@ -29,7 +32,8 @@ TEST_CASE("ExportTemplateLoader", "[export]")
         )xml";
 
         QXmlStreamReader xml(metadataXml);
-        std::unique_ptr<ExportTemplate> meta{mediaelch::exports::parseTemplate(xml, nullptr)};
+        std::unique_ptr<ExportTemplate> meta{
+            mediaelch::exports::parseTemplate(xml, mediaelch::DirectoryPath(QStringLiteral("/templates")), nullptr)};
 
         CHECK(meta->name() == "MediaElch");
         CHECK(meta->identifier() == "mediaelch-default");
@@ -46,5 +50,39 @@ TEST_CASE("ExportTemplateLoader", "[export]")
               == QVector<ExportTemplate::ExportSection>{ExportTemplate::ExportSection::Movies,
                   ExportTemplate::ExportSection::TvShows,
                   ExportTemplate::ExportSection::Concerts});
+    }
+    SECTION("uses the injected storage directory")
+    {
+        QTemporaryDir directory;
+        REQUIRE(directory.isValid());
+        const mediaelch::DirectoryPath storage(directory.path());
+        const mediaelch::DirectoryPath installed = storage.subDir("example");
+        REQUIRE(QDir().mkpath(installed.toString()));
+        QFile metadata(installed.filePath("metadata.xml"));
+        REQUIRE(metadata.open(QIODevice::WriteOnly));
+        REQUIRE(metadata.write("<metadata><identifier>example</identifier><name>Example</name></metadata>") > 0);
+        metadata.close();
+        ExportTemplateLoader loader(storage);
+        REQUIRE(loader.installedTemplates().size() == 1);
+        ExportTemplate* loaded = loader.getTemplateByIdentifier("example");
+        REQUIRE(loaded != nullptr);
+
+        CHECK(loaded->getTemplateLocation() == installed);
+
+        SECTION("Explicit template directories override the injected default")
+        {
+            const mediaelch::DirectoryPath custom(directory.filePath("custom"));
+            loaded->setDirectory(custom);
+
+            CHECK(loaded->getTemplateLocation() == custom);
+        }
+
+        SECTION("Uninstall removes the template from injected storage")
+        {
+            REQUIRE(loader.uninstallTemplate(loaded));
+
+            CHECK_FALSE(QDir(installed.toString()).exists());
+            CHECK(loader.installedTemplates().isEmpty());
+        }
     }
 }

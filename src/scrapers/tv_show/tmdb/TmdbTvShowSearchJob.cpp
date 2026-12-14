@@ -1,5 +1,6 @@
 #include "scrapers/tv_show/tmdb/TmdbTvShowSearchJob.h"
 
+#include "scrapers/ScraperUtils.h"
 #include "scrapers/tmdb/TmdbApi.h"
 
 #include <QJsonArray>
@@ -23,8 +24,8 @@ void TmdbTvShowSearchJob::doStart()
 
     QString title = ShowSearchJob::extractTitleAndYear(config().query).first;
     // Keep short numeric titles such as "1899" as title searches.
-    if (title.startsWith("id") && TmdbId::isValidFormat(title.mid(2))) {
-        title = "tmdb" + title.mid(2);
+    if (isGenericMovieSearchId(title) && TmdbId::isValidFormat(removeGenericMovieSearchIdPrefix(title))) {
+        title = "tmdb" + removeGenericMovieSearchIdPrefix(title);
     } else if (!TmdbId::isValidPrefixedFormat(title) && TmdbId::isValidFormat(title) && title.size() >= 5) {
         title = "tmdb" + title;
     }

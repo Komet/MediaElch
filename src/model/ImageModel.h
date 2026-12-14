@@ -49,8 +49,6 @@ public:
     bool hasChanged() const;
     void setHasChanged(bool hasChanged);
 
-    void cutImage(int row);
-
 signals:
     void rowCountChanged();
     void hasChangedChanged();

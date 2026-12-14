@@ -40,6 +40,7 @@ class CsvExportModule;
 
 class MediaCenterInterface;
 class ImageCache;
+class ExportTemplateLoader;
 
 /// \brief Central class for various instances, e.g. scrapers and database.
 class Manager : public QObject
@@ -62,6 +63,7 @@ public:
     ELCH_NODISCARD MusicFileSearcher* musicFileSearcher();
     ELCH_NODISCARD Database* database();
     ELCH_NODISCARD ImageCache* imageCache();
+    ELCH_NODISCARD ExportTemplateLoader* exportTemplateLoader();
     ELCH_NODISCARD MovieModel* movieModel();
     ELCH_NODISCARD TvShowModel* tvShowModel();
     ELCH_NODISCARD ConcertModel* concertModel();
@@ -98,6 +100,7 @@ private:
     MusicModel* m_musicModel = nullptr;
     Database* m_database = nullptr;
     ImageCache* m_imageCache = nullptr;
+    ExportTemplateLoader* m_exportTemplateLoader = nullptr;
     std::unique_ptr<mediaelch::MoviePersistence> m_moviePersistence;
     std::unique_ptr<mediaelch::TvShowPersistence> m_tvShowPersistence;
     std::unique_ptr<mediaelch::ConcertPersistence> m_concertPersistence;

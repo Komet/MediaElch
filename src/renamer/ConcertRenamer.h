@@ -5,7 +5,6 @@
 #include "media/StreamDetails.h"
 #include "renamer/Renamer.h"
 
-class RenamerDialog;
 class Concert;
 
 
@@ -49,6 +48,6 @@ private:
 class ConcertRenamer : public Renamer
 {
 public:
-    ConcertRenamer(RenamerConfig renamerConfig, RenamerDialog* dialog);
+    ConcertRenamer(RenamerConfig renamerConfig, mediaelch::RenameResultHandler& resultHandler);
     RenameError renameConcert(Concert& concert);
 };

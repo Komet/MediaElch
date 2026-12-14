@@ -4,6 +4,7 @@
 #include <QDesktopServices>
 #include <QSqlQuery>
 
+#include "export/ExportTemplateLoader.h"
 #include "globals/Globals.h"
 #include "media/ImageCache.h"
 #include "media_center/KodiXml.h"
@@ -36,7 +37,6 @@ Manager::Manager(QObject* parent) :
     m_tvShowPersistence = std::make_unique<mediaelch::TvShowPersistence>(*m_database);
     m_concertPersistence = std::make_unique<mediaelch::ConcertPersistence>(*m_database);
     m_musicPersistence = std::make_unique<mediaelch::MusicPersistence>(*m_database);
-    m_musicFileSearcher = new MusicFileSearcher(*m_musicPersistence, this);
     m_movieFileSearcher = new mediaelch::MovieFileSearcher(*m_moviePersistence, this);
     m_tvShowFileSearcher = new TvShowFileSearcher(*m_tvShowPersistence, this);
     m_concertFileSearcher = new ConcertFileSearcher(*m_concertPersistence, this);
@@ -235,4 +235,12 @@ mediaelch::KodiSyncSettings* Manager::kodiSyncSettings()
 ImageCache* Manager::imageCache()
 {
     return m_imageCache;
+}
+
+ExportTemplateLoader* Manager::exportTemplateLoader()
+{
+    if (m_exportTemplateLoader == nullptr) {
+        m_exportTemplateLoader = new ExportTemplateLoader(m_settings->exportTemplatesDir(), this);
+    }
+    return m_exportTemplateLoader;
 }

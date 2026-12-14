@@ -60,12 +60,6 @@
     </episodeThumb>
 
     <!--
-        When cutting a music album booklet in two pieces this percentage
-        will be removed in the middle of the image.
-    -->
-    <bookletCut>2</bookletCut>
-
-    <!--
         When »MediaElch -> Settings -> "Ignore articles when sorting"« is
         checked these words are ignored and appended to the movie name
         ("The Movie" -> "Movie, The").

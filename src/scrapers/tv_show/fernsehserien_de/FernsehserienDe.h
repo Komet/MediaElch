@@ -126,6 +126,7 @@ private:
 private:
     FernsehserienDeApi& m_api;
     QVector<EpisodeEntry> m_episodeIds;
+    bool m_unnumberedSeasonIsFirst{false};
     int m_redirectionCount{0};
 };
 

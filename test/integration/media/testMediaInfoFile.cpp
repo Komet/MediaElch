@@ -1,6 +1,7 @@
 #include "test/test_helpers.h"
 
 #include "media/MediaInfoFile.h"
+#include "media/StreamDetails.h"
 #include "test/helpers/resource_dir.h"
 
 #include <QFile>
@@ -13,7 +14,7 @@ TEST_CASE("MediaInfo reads video, audio and subtitle streams", "[media][mediainf
     const auto path = test::resourceDir().filePath("media/streams.mkv");
     REQUIRE(QFile::exists(path));
 
-    MediaInfoFile file(path);
+    MediaInfoFile file(path, {});
     REQUIRE(file.isReady());
 
     CHECK(file.videoStreamCount() == 1);
@@ -66,6 +67,34 @@ TEST_CASE("MediaInfo reads video, audio and subtitle streams", "[media][mediainf
             CHECK(file.subtitleLang(index).isEmpty());
         }
     }
+    SECTION("codec mappings are supplied per operation")
+    {
+        const mediaelch::MediaInfoConfig config{{{"ac3", "custom-audio"}}, {{"mpeg2", "custom-video"}}};
+
+        SECTION("File readers use independent configurations")
+        {
+            MediaInfoFile configured(path, config);
+            MediaInfoFile defaults(path, {});
+
+            CHECK(configured.audioCodec(0) == "custom-audio");
+            CHECK(configured.audioCodec(1) == "flac");
+            CHECK(configured.format(0) == "custom-video");
+            CHECK(defaults.audioCodec(0) == "ac3");
+            CHECK(defaults.format(0) == "mpeg2");
+        }
+
+        SECTION("Stream loading forwards the operation configuration")
+        {
+            StreamDetails streams(nullptr, mediaelch::FileList{mediaelch::FilePath(path)});
+
+            REQUIRE(streams.loadStreamDetails(config));
+
+            CHECK(streams.videoDetails().value(StreamDetails::VideoDetails::Codec) == "custom-video");
+            REQUIRE(streams.audioDetails().size() == 2);
+            CHECK(streams.audioDetails().at(0).value(StreamDetails::AudioDetails::Codec) == "custom-audio");
+            CHECK(streams.audioDetails().at(1).value(StreamDetails::AudioDetails::Codec) == "flac");
+        }
+    }
 }
 
 TEST_CASE("MediaInfo handles missing and invalid media without streams", "[media][mediainfo]")
@@ -88,7 +117,7 @@ TEST_CASE("MediaInfo handles missing and invalid media without streams", "[media
         REQUIRE(invalid.write("This is not a media container") > 0);
     }
 
-    MediaInfoFile file(path);
+    MediaInfoFile file(path, {});
 
     // isReady() describes the library, not whether a media file was recognized.
     CHECK(file.videoStreamCount() == 0);

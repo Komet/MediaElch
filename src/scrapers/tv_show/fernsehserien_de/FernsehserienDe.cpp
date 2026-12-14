@@ -128,11 +128,10 @@ private:
     QRegularExpressionMatchIterator m_matches;
 };
 
-template<typename Episode>
-bool hasOnlySeasonlessEpisodes(const QVector<Episode>& episodes)
+bool hasOnlySeasonlessEpisodes(const QVector<EpisodeListParser::Result>& episodes)
 {
     return !episodes.isEmpty()
-           && std::all_of(episodes.cbegin(), episodes.cend(), [](const Episode& episode) {
+           && std::all_of(episodes.cbegin(), episodes.cend(), [](const EpisodeListParser::Result& episode) {
                   return episode.seasonNumber == SeasonNumber::NoSeason;
               });
 }
@@ -670,25 +669,38 @@ void FernsehserienDeSeasonScrapeJob::onSeasonPageLoaded()
 
 void FernsehserienDeSeasonScrapeJob::parseSeasonPageAndStartLoading(const QString& html)
 {
-    QVector<FernsehserienDeSeasonScrapeJob::EpisodeEntry> allEpisodes;
+    QVector<EpisodeListParser::Result> allEpisodes;
 
     EpisodeListParser parser = EpisodeListParser::forHtml(html);
     while (parser.hasNext()) {
-        EpisodeListParser::Result next = parser.next();
-        allEpisodes.push_back(EpisodeEntry{next.seasonNumber, next.episodeNumber, next.id});
+        allEpisodes.push_back(parser.next());
     }
 
-    const bool singleSeasonWithoutSeasonNumbers =
-        config().seasons.contains(SeasonNumber(1)) && hasOnlySeasonlessEpisodes(allEpisodes);
+    m_unnumberedSeasonIsFirst = config().seasons.contains(SeasonNumber(1)) && hasOnlySeasonlessEpisodes(allEpisodes);
 
-    if (config().shouldLoadAllSeasons() || singleSeasonWithoutSeasonNumbers) {
-        m_episodeIds = allEpisodes;
+    if (m_unnumberedSeasonIsFirst) {
+        QSet<EpisodeNumber> seen;
+        QSet<EpisodeNumber> duplicates;
+        for (const EpisodeListParser::Result& entry : allEpisodes) {
+            if (seen.contains(entry.episodeNumber)) {
+                duplicates.insert(entry.episodeNumber);
+            }
+            seen.insert(entry.episodeNumber);
+        }
+        for (const EpisodeListParser::Result& entry : allEpisodes) {
+            if (entry.episodeNumber == EpisodeNumber::NoEpisode || duplicates.contains(entry.episodeNumber)) {
+                qCWarning(generic) << "[Fernsehserien] Skipping seasonless episode with missing or ambiguous number:"
+                                   << entry.id;
+            } else {
+                m_episodeIds.push_back(EpisodeEntry{entry.seasonNumber, entry.episodeNumber, entry.id});
+            }
+        }
     } else {
-        // Use only those seasons that are actually requested
-        std::copy_if(allEpisodes.begin(),
-            allEpisodes.end(),
-            std::back_inserter(m_episodeIds),
-            [this](const EpisodeEntry& entry) { return config().seasons.contains(entry.seasonNumber); });
+        for (const EpisodeListParser::Result& entry : allEpisodes) {
+            if (config().shouldLoadAllSeasons() || config().seasons.contains(entry.seasonNumber)) {
+                m_episodeIds.push_back(EpisodeEntry{entry.seasonNumber, entry.episodeNumber, entry.id});
+            }
+        }
     }
 
     loadNextEpisode();
@@ -712,10 +724,7 @@ void FernsehserienDeSeasonScrapeJob::loadNextEpisode()
         if (!job->hasError()) {
             auto* episode = new TvShowEpisode({}, this);
             copyDetailsToEpisode(*episode, job->episode(), job->config().details);
-            const SeasonNumber season = next.seasonNumber == SeasonNumber::NoSeason
-                                            && config().seasons.contains(SeasonNumber(1))
-                                        ? SeasonNumber(1)
-                                        : next.seasonNumber;
+            const SeasonNumber season = m_unnumberedSeasonIsFirst ? SeasonNumber(1) : next.seasonNumber;
             episode->setSeason(season);
             episode->setEpisode(next.episodeNumber);
 
@@ -859,6 +868,7 @@ void FernsehserienDeEpisodeScrapeJob::parseAndLoadEpisodeIdFromSeason(const QStr
     }
 
     if (episodeId.isEmpty() && config().identifier.seasonNumber == SeasonNumber(1)
+        && config().identifier.episodeNumber != EpisodeNumber::NoEpisode
         && hasOnlySeasonlessEpisodes(episodes)) {
         for (const EpisodeListParser::Result& next : episodes) {
             if (next.episodeNumber == config().identifier.episodeNumber) {
