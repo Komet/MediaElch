@@ -164,6 +164,7 @@ TEST_CASE("Season rescraping retains thumbnails for episodes without new images"
 TEST_CASE("Missing episode artwork keeps an unsaved thumbnail", "[scrapers][thetvdb]")
 {
     EpisodeScraperStub scraper;
+    scraper.data = {{"id", 42}, {"imdbId", "tt1234567"}};
     TvShowEpisode episode;
     episode.setThumbnailImage("pending image");
     QSignalSpy finished(&episode, &TvShowEpisode::sigLoaded);
@@ -174,4 +175,6 @@ TEST_CASE("Missing episode artwork keeps an unsaved thumbnail", "[scrapers][thet
     CHECK(episode.thumbnailImageChanged());
     CHECK(episode.thumbnailImage() == QByteArray("pending image"));
     CHECK_FALSE(episode.infosToLoad().contains(EpisodeScraperInfo::Thumbnail));
+    CHECK(episode.tvdbId() == TvDbId(42));
+    CHECK(episode.imdbId() == ImdbId("tt1234567"));
 }

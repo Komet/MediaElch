@@ -275,11 +275,11 @@ void TvShowEpisode::scrapeData(mediaelch::scraper::TvScraper* scraper,
         if (!details.isEmpty()) {
             const bool hadChanges = hasChanged();
             clear(details);
-            scraper::copyDetailsToEpisode(*this, job->episode(), details);
             if (hadChanges) {
                 setChanged(true);
             }
         }
+        scraper::copyDetailsToEpisode(*this, job->episode(), job->config().details);
         job->deleteLater();
         emit sigLoaded(this);
     });
