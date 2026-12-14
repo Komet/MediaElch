@@ -52,7 +52,7 @@ TEST_CASE("FernsehserienDe handles episodes without a season number", "[scraper]
         CHECK(job.hasError());
     }
 
-    SECTION("Season fallback rejects duplicate or missing episode numbers")
+    SECTION("Season fallback skips duplicate or missing episode numbers")
     {
         const QString invalidEntry = GENERATE(
             QString(R"(<a data-event-category="liste-episoden" href="/example/folgen/01-other-789" title="Other">)"),
@@ -61,10 +61,17 @@ TEST_CASE("FernsehserienDe handles episodes without a season number", "[scraper]
         SeasonScrapeJob::Config config{show, Locale("de-DE"), {SeasonNumber(1)}, SeasonOrder::Aired,
             {EpisodeScraperInfo::Title}};
         FernsehserienDeSeasonScrapeJob job(api, config);
-        test::scrapeSeasonSync(&job, true);
-        CHECK(job.hasError());
-        CHECK_FALSE(job.errorString().isEmpty());
-        CHECK(job.episodes().isEmpty());
+        test::scrapeSeasonSync(&job);
+        CHECK_FALSE(job.hasError());
+        REQUIRE(job.episodes().contains(qMakePair(SeasonNumber(1), EpisodeNumber(2))));
+        CHECK(job.episodes().value(qMakePair(SeasonNumber(1), EpisodeNumber(2)))->title() == "Second");
+        if (invalidEntry.contains("01-other")) {
+            CHECK(job.episodes().size() == 1);
+            CHECK_FALSE(job.episodes().contains(qMakePair(SeasonNumber(1), EpisodeNumber(1))));
+        } else {
+            CHECK(job.episodes().size() == 2);
+            CHECK(job.episodes().contains(qMakePair(SeasonNumber(1), EpisodeNumber(1))));
+        }
     }
 
     SECTION("An episode without a number cannot be mapped to season one")

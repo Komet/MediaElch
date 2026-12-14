@@ -682,20 +682,22 @@ void FernsehserienDeSeasonScrapeJob::parseSeasonPageAndStartLoading(const QStrin
 
     if (m_unnumberedSeasonIsFirst) {
         QSet<EpisodeNumber> seen;
+        QSet<EpisodeNumber> duplicates;
         for (const EpisodeEntry& entry : allEpisodes) {
-            if (entry.episodeNumber == EpisodeNumber::NoEpisode || seen.contains(entry.episodeNumber)) {
-                ScraperError error;
-                error.error = ScraperError::Type::ApiError;
-                error.message = tr("Cannot map episodes to season 1 because episode numbers are missing or duplicated.");
-                setScraperError(error);
-                emitFinished();
-                return;
+            if (seen.contains(entry.episodeNumber)) {
+                duplicates.insert(entry.episodeNumber);
             }
             seen.insert(entry.episodeNumber);
         }
-    }
-
-    if (config().shouldLoadAllSeasons() || m_unnumberedSeasonIsFirst) {
+        for (const EpisodeEntry& entry : allEpisodes) {
+            if (entry.episodeNumber == EpisodeNumber::NoEpisode || duplicates.contains(entry.episodeNumber)) {
+                qCWarning(generic) << "[Fernsehserien] Skipping seasonless episode with missing or ambiguous number:"
+                                   << entry.id;
+            } else {
+                m_episodeIds.push_back(entry);
+            }
+        }
+    } else if (config().shouldLoadAllSeasons()) {
         m_episodeIds = allEpisodes;
     } else {
         // Use only those seasons that are actually requested
