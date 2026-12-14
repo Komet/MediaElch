@@ -27,6 +27,7 @@
 
 #centralWidget QLineEdit,
 #centralWidget QTextEdit,
+#centralWidget QPlainTextEdit,
 #centralWidget QSpinBox,
 #centralWidget QDateEdit,
 #centralWidget QTimeEdit,
@@ -42,6 +43,7 @@
 
 #centralWidget QLineEdit:disabled,
 #centralWidget QTextEdit:disabled,
+#centralWidget QPlainTextEdit:disabled,
 #centralWidget QSpinBox:disabled,
 #centralWidget QDateEdit:disabled,
 #centralWidget QTimeEdit:disabled,
@@ -157,7 +159,7 @@
 
 #centralWidget QPushButton {
     background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #428BCA, stop:1 #3071A9);
-    color: #595959;
+    color: #ffffff;
     border: 1px solid #2D6CA2;
     border-radius: 4px;
     padding: 4px;
@@ -288,13 +290,6 @@ DownloadsWidget #tablePackages {
 }
 
 /*********************************************************
- * DownloadWidget
- *********************************************************/
-DownloadsWidget #widget {
-    background-color: #ffffff;
-}
-
-/*********************************************************
  * Message
  *********************************************************/
 Message #widget {
@@ -349,7 +344,7 @@ Navbar QToolButton::menu-indicator {
 }
 Navbar #btnDonate {
     border-radius: 4px;
-    color: #595959;
+    color: #31363b;
     font-family: Helvetica Neue;
     padding: 2px;
     padding-left: 4px;
@@ -455,6 +450,9 @@ MovieDuplicates #line {
  *********************************************************/
 MovieDuplicateItem #widget {
     border-bottom: 1px solid #1E1E1E;
+}
+MovieDuplicateItem #widget[original="true"] {
+    background-color: #272c2f;
 }
 
 /*********************************************************
@@ -666,7 +664,7 @@ TvShowWidgetTvShow #tvShowGroupBox {
  *********************************************************/
 
 #centralWidget QPushButton[buttonstyle] {
-    color: #595959;
+    color: #ffffff;
     padding: 4px;
     margin: 4px;
     border-radius: 4px;
@@ -679,6 +677,7 @@ QPushButton[buttonstyle="info"],
 #centralWidget QPushButton[buttonstyle="info"] {
     background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #5BC0DE, stop:1 #31B0D5);
     border-color: #2AABD2;
+    color: #31363b;
 }
 
 QPushButton[buttonstyle="info"]::pressed,
@@ -705,6 +704,7 @@ QPushButton[buttonstyle="warning"],
 #centralWidget QPushButton[buttonstyle="warning"] {
     background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #fbb450, stop:1 #f89406);
     border-color: #EB9316;
+    color: #31363b;
 }
 
 QPushButton[buttonstyle="warning"]::pressed,
@@ -731,6 +731,7 @@ QPushButton[buttonstyle="success"],
 #centralWidget QPushButton[buttonstyle="success"] {
     background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #62c462, stop:1 #51a351);
     border-color: #419641;
+    color: #31363b;
 }
 
 QPushButton[buttonstyle="success"]::pressed,
