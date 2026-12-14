@@ -309,7 +309,7 @@ void ImdbJsonParser::parseAndAssignDetails(const QJsonDocument& json, const Loca
 QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
 {
     static const QRegularExpression rx(
-        R"re(<script\b(?=[^>]*\sid\s*=\s*(?:"__NEXT_DATA__"|'__NEXT_DATA__'))[^>]*>(.*?)</script\s*>)re",
+        R"re(<script\b(?=(?:\s+[^ \t\r\n\f/>="'`]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s+id\s*=\s*(?:"__NEXT_DATA__"|'__NEXT_DATA__')(?=[\s/>]))(?:"[^"]*"|'[^']*'|[^'">])*>\s*(.*?)</script\s*>)re",
         QRegularExpression::DotMatchesEverythingOption | QRegularExpression::CaseInsensitiveOption);
     QRegularExpressionMatch match = rx.match(html);
     if (match.hasMatch()) {
