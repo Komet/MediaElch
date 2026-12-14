@@ -38,8 +38,8 @@ void copyDetailsToEpisode(TvShowEpisode& target, const TvShowEpisode& source, co
 /// details from one to another object.  The set TV show must have all
 /// episodes() available and they must have proper season- and episode numbers.
 ///
-/// Note that for actors and images, details are *appended* and do not replace
-/// existing actors or images.
+/// Selected details are cleared before copying, except thumbnails when no new
+/// thumbnail was returned.
 void copyDetailsToShowEpisodes(TvShow& target,
     const EpisodeMap& source,
     bool onlyCopyNew,
