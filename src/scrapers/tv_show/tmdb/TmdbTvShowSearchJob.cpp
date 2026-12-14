@@ -1,5 +1,7 @@
 #include "scrapers/tv_show/tmdb/TmdbTvShowSearchJob.h"
 
+#include "data/TmdbId.h"
+#include "scrapers/ScraperUtils.h"
 #include "scrapers/tmdb/TmdbApi.h"
 
 #include <QJsonArray>
@@ -22,6 +24,12 @@ void TmdbTvShowSearchJob::doStart()
     }
 
     QString title = ShowSearchJob::extractTitleAndYear(config().query).first;
+    if (isGenericMovieSearchId(title)) {
+        const QString tmdbId = QStringLiteral("tmdb") + removeGenericMovieSearchIdPrefix(title);
+        if (TmdbId::isValidPrefixedFormat(tmdbId)) {
+            title = tmdbId;
+        }
+    }
 
     // TODO: TMDB supports search by year. We could add it as well.
     m_api.searchForShow(config().locale, title, config().includeAdult, [this](QJsonDocument json, ScraperError error) {
