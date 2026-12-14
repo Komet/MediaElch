@@ -45,6 +45,7 @@ target_sources(
     renamer/testPlaceholderParser.cpp
     renamer/testRenamer.cpp
     scrapers/testImdbTvEpisodeParser.cpp
+    scrapers/testFernsehserienDeSeasonless.cpp
     scrapers/custom_movie_scraper/StubMovieScraper.cpp
     scrapers/custom_movie_scraper/testCustomMovieScraper.cpp
     scrapers/testTmdbMovieSearchJob.cpp

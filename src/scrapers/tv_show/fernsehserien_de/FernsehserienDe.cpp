@@ -7,6 +7,7 @@
 #include "scrapers/ScraperUtils.h"
 #include "scrapers/tv_show/ShowMerger.h"
 
+#include <algorithm>
 #include <QRegularExpression>
 #include <QTimer>
 
@@ -126,6 +127,14 @@ private:
     Result m_next;
     QRegularExpressionMatchIterator m_matches;
 };
+
+bool hasOnlySeasonlessEpisodes(const QVector<EpisodeListParser::Result>& episodes)
+{
+    return !episodes.isEmpty()
+           && std::all_of(episodes.cbegin(), episodes.cend(), [](const EpisodeListParser::Result& episode) {
+                  return episode.seasonNumber == SeasonNumber::NoSeason;
+              });
+}
 
 void normalizeActorRole(QString& role)
 {
@@ -660,22 +669,38 @@ void FernsehserienDeSeasonScrapeJob::onSeasonPageLoaded()
 
 void FernsehserienDeSeasonScrapeJob::parseSeasonPageAndStartLoading(const QString& html)
 {
-    QVector<FernsehserienDeSeasonScrapeJob::EpisodeEntry> allEpisodes;
+    QVector<EpisodeListParser::Result> allEpisodes;
 
     EpisodeListParser parser = EpisodeListParser::forHtml(html);
     while (parser.hasNext()) {
-        EpisodeListParser::Result next = parser.next();
-        allEpisodes.push_back(EpisodeEntry{next.seasonNumber, next.episodeNumber, next.id});
+        allEpisodes.push_back(parser.next());
     }
 
-    if (config().shouldLoadAllSeasons()) {
-        m_episodeIds = allEpisodes;
+    m_unnumberedSeasonIsFirst = config().seasons.contains(SeasonNumber(1)) && hasOnlySeasonlessEpisodes(allEpisodes);
+
+    if (m_unnumberedSeasonIsFirst) {
+        QSet<EpisodeNumber> seen;
+        QSet<EpisodeNumber> duplicates;
+        for (const EpisodeListParser::Result& entry : allEpisodes) {
+            if (seen.contains(entry.episodeNumber)) {
+                duplicates.insert(entry.episodeNumber);
+            }
+            seen.insert(entry.episodeNumber);
+        }
+        for (const EpisodeListParser::Result& entry : allEpisodes) {
+            if (entry.episodeNumber == EpisodeNumber::NoEpisode || duplicates.contains(entry.episodeNumber)) {
+                qCWarning(generic) << "[Fernsehserien] Skipping seasonless episode with missing or ambiguous number:"
+                                   << entry.id;
+            } else {
+                m_episodeIds.push_back(EpisodeEntry{entry.seasonNumber, entry.episodeNumber, entry.id});
+            }
+        }
     } else {
-        // Use only those seasons that are actually requested
-        std::copy_if(allEpisodes.begin(),
-            allEpisodes.end(),
-            std::back_inserter(m_episodeIds),
-            [this](const EpisodeEntry& entry) { return config().seasons.contains(entry.seasonNumber); });
+        for (const EpisodeListParser::Result& entry : allEpisodes) {
+            if (config().shouldLoadAllSeasons() || config().seasons.contains(entry.seasonNumber)) {
+                m_episodeIds.push_back(EpisodeEntry{entry.seasonNumber, entry.episodeNumber, entry.id});
+            }
+        }
     }
 
     loadNextEpisode();
@@ -699,7 +724,8 @@ void FernsehserienDeSeasonScrapeJob::loadNextEpisode()
         if (!job->hasError()) {
             auto* episode = new TvShowEpisode({}, this);
             copyDetailsToEpisode(*episode, job->episode(), job->config().details);
-            episode->setSeason(next.seasonNumber);
+            const SeasonNumber season = m_unnumberedSeasonIsFirst ? SeasonNumber(1) : next.seasonNumber;
+            episode->setSeason(season);
             episode->setEpisode(next.episodeNumber);
 
             m_episodes[{episode->seasonNumber(), episode->episodeNumber()}] = episode;
@@ -825,15 +851,33 @@ void FernsehserienDeEpisodeScrapeJob::onSeasonPageLoaded()
 
 void FernsehserienDeEpisodeScrapeJob::parseAndLoadEpisodeIdFromSeason(const QString& html)
 {
-    QString episodeId;
+    QVector<EpisodeListParser::Result> episodes;
     EpisodeListParser parser = EpisodeListParser::forHtml(html);
     while (parser.hasNext()) {
-        EpisodeListParser::Result next = parser.next();
+        episodes.push_back(parser.next());
+    }
+
+    QString episodeId;
+    for (const EpisodeListParser::Result& next : episodes) {
 
         if (next.seasonNumber == config().identifier.seasonNumber
             && next.episodeNumber == config().identifier.episodeNumber) {
             episodeId = next.id;
             break;
+        }
+    }
+
+    if (episodeId.isEmpty() && config().identifier.seasonNumber == SeasonNumber(1)
+        && config().identifier.episodeNumber != EpisodeNumber::NoEpisode
+        && hasOnlySeasonlessEpisodes(episodes)) {
+        for (const EpisodeListParser::Result& next : episodes) {
+            if (next.episodeNumber == config().identifier.episodeNumber) {
+                if (!episodeId.isEmpty()) {
+                    episodeId.clear();
+                    break;
+                }
+                episodeId = next.id;
+            }
         }
     }
 
