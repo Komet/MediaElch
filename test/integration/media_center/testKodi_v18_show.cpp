@@ -7,6 +7,7 @@
 
 #include <QDateTime>
 #include <QDomDocument>
+#include <QUrl>
 #include <chrono>
 
 using namespace std::chrono_literals;
@@ -44,6 +45,37 @@ TEST_CASE("TV show XML writer for Kodi v18", "[data][tvshow][kodi][nfo]")
         mediaelch::kodi::TvShowXmlWriterGeneric writer(mediaelch::KodiVersion(18), tvShow);
         QString actual = writer.getTvShowXml(true).trimmed();
         test::compareXmlAgainstResourceFile(actual, filename);
+    }
+
+    SECTION("Artwork data stays below Kodi text-field limits")
+    {
+        constexpr int ArtworkCount = 1000;
+        constexpr int ArtworkUrlLength = 1000;
+
+        TvShow show;
+        for (int i = 0; i < ArtworkCount; ++i) {
+            Poster poster;
+            poster.originalUrl = QUrl("https://example.test/" + QString(ArtworkUrlLength, 'p'));
+            poster.thumbUrl = poster.originalUrl;
+            show.addPoster(poster);
+            show.addBackdrop(poster);
+        }
+
+        mediaelch::kodi::TvShowXmlWriterGeneric writer(mediaelch::KodiVersion(18), show);
+        const QByteArray xml = writer.getTvShowXml(true);
+
+        const auto fanartStart = xml.indexOf("<fanart>");
+        const auto fanartEnd = xml.indexOf("</fanart>", fanartStart);
+        REQUIRE(fanartStart >= 0);
+        REQUIRE(fanartEnd > fanartStart);
+        const QByteArray posters = xml.left(fanartStart);
+        const QByteArray backdrops = xml.mid(fanartStart, fanartEnd - fanartStart);
+        CHECK(posters.size() < 65535);
+        CHECK(backdrops.size() < 65535);
+        CHECK(posters.count("<thumb") > 0);
+        CHECK(backdrops.count("<thumb") > 0);
+        CHECK(posters.count("<thumb") < ArtworkCount);
+        CHECK(backdrops.count("<thumb") < ArtworkCount);
     }
 
     SECTION("read / write details: Game of Thrones")
