@@ -64,11 +64,9 @@ bool KodiXml::saveMovie(Movie* movie)
         return false;
     }
 
-    movie->setNfoContent(xmlContent);
-
-    bool saved = false;
     QFileInfo fi(movie->files().first().toString());
     auto dataFiles = m_settings.dataFiles(DataFileType::MovieNfo);
+    bool saved = !dataFiles.isEmpty();
     for (DataFile& dataFile : dataFiles) {
         QString saveFileName = dataFile.saveFileName(fi.fileName(), SeasonNumber::NoSeason, movie->files().count() > 1);
         QString saveFilePath = fi.absolutePath() + "/" + saveFileName;
@@ -79,17 +77,23 @@ bool KodiXml::saveMovie(Movie* movie)
         QFile file(saveFilePath);
         qCDebug(generic) << "Saving to" << file.fileName();
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            qCWarning(generic) << "File could not be opened for writing";
+            qCWarning(generic) << "File could not be opened for writing" << saveFilePath << file.errorString();
+            saved = false;
         } else {
             const auto bytesWritten = file.write(xmlContent);
+            const bool flushed = file.flush();
             file.close();
-            // if an error occurred, -1 is returned
-            saved = bytesWritten != -1;
+            if (bytesWritten != xmlContent.size() || !flushed || file.error() != QFileDevice::NoError) {
+                qCWarning(generic) << "File could not be completely written" << saveFilePath << file.errorString();
+                saved = false;
+            }
         }
     }
     if (!saved) {
         return false;
     }
+
+    movie->setNfoContent(xmlContent);
 
     for (const auto imageType : Movie::imageTypes()) {
         DataFileType dataFileType = DataFile::dataFileTypeForImageType(imageType);
