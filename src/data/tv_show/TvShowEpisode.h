@@ -155,6 +155,7 @@ public:
 
     void clearImages();
     QSet<EpisodeScraperInfo> infosToLoad();
+    void setInfosToLoad(QSet<EpisodeScraperInfo> infos);
 
     QSet<ImageType> imagesToRemove() const;
     void removeImage(ImageType type);
