@@ -34,6 +34,12 @@ TEST_CASE("IMDb reference JSON tolerates script attribute variations", "[scraper
         "<script id=\"__next_data__\">{}</script><SCRIPT ID='__NEXT_DATA__'>"));
     REQUIRE(afterLowercaseId.title.hasValue());
     CHECK(afterLowercaseId.title.value == usual.title.value);
+    CHECK(parse(QStringLiteral("<script async ID = __NEXT_DATA__ type=application/json>")).title.hasValue());
+    CHECK_FALSE(parse(QStringLiteral("<script id=__next_data__>")).title.hasValue());
+    const auto afterScriptText = parse(QStringLiteral(
+        "<script>const text = '<script id=\"__NEXT_DATA__\">';</script><script id=\"__NEXT_DATA__\">"));
+    REQUIRE(afterScriptText.title.hasValue());
+    CHECK(afterScriptText.title.value == usual.title.value);
 }
 
 TEST_CASE("HTML normalization", "[scrapers]")

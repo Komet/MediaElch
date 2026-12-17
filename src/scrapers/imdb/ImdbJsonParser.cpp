@@ -308,12 +308,75 @@ void ImdbJsonParser::parseAndAssignDetails(const QJsonDocument& json, const Loca
 
 QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
 {
-    static const QRegularExpression rx(
-        R"re(<script\b(?=(?:\s+[^ \t\r\n\f/>="'`]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s+id\s*=\s*(?:"(?-i:__NEXT_DATA__)"|'(?-i:__NEXT_DATA__)')(?=[\s/>]))(?:"[^"]*"|'[^']*'|[^'">])*>\s*(.*?)</script\s*>)re",
-        QRegularExpression::DotMatchesEverythingOption | QRegularExpression::CaseInsensitiveOption);
-    QRegularExpressionMatch match = rx.match(html);
-    if (match.hasMatch()) {
-        return QJsonDocument::fromJson(match.captured(1).toUtf8());
+    static const QRegularExpression scriptStart(R"(<script(?=[\s/>]))", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression scriptEnd(R"(</script\s*>)", QRegularExpression::CaseInsensitiveOption);
+    decltype(html.size()) offset = 0;
+    while (true) {
+        const auto start = scriptStart.match(html, offset);
+        if (!start.hasMatch()) {
+            break;
+        }
+
+        auto pos = start.capturedEnd();
+        bool isNextData = false;
+        while (pos < html.size() && html.at(pos) != '>') {
+            if (html.at(pos).isSpace() || html.at(pos) == '/') {
+                ++pos;
+                continue;
+            }
+            const auto nameStart = pos;
+            while (pos < html.size() && !html.at(pos).isSpace() && html.at(pos) != '=' && html.at(pos) != '>'
+                && html.at(pos) != '/') {
+                ++pos;
+            }
+            const QString name = html.mid(nameStart, pos - nameStart);
+            while (pos < html.size() && html.at(pos).isSpace()) {
+                ++pos;
+            }
+            if (pos >= html.size() || html.at(pos) != '=') {
+                continue;
+            }
+            ++pos;
+            while (pos < html.size() && html.at(pos).isSpace()) {
+                ++pos;
+            }
+            if (pos >= html.size()) {
+                return {};
+            }
+            const QChar quote = html.at(pos);
+            QString value;
+            if (quote == '"' || quote == '\'') {
+                const auto valueStart = ++pos;
+                while (pos < html.size() && html.at(pos) != quote) {
+                    ++pos;
+                }
+                if (pos == html.size()) {
+                    return {};
+                }
+                value = html.mid(valueStart, pos - valueStart);
+                ++pos;
+            } else {
+                const auto valueStart = pos;
+                while (pos < html.size() && !html.at(pos).isSpace() && html.at(pos) != '>') {
+                    ++pos;
+                }
+                value = html.mid(valueStart, pos - valueStart);
+            }
+            if (name.compare("id", Qt::CaseInsensitive) == 0 && value == "__NEXT_DATA__") {
+                isNextData = true;
+            }
+        }
+        if (pos == html.size()) {
+            break;
+        }
+        const auto end = scriptEnd.match(html, pos + 1);
+        if (!end.hasMatch()) {
+            break;
+        }
+        if (isNextData) {
+            return QJsonDocument::fromJson(html.mid(pos + 1, end.capturedStart() - pos - 1).toUtf8());
+        }
+        offset = end.capturedEnd();
     }
     return QJsonDocument{};
 }
