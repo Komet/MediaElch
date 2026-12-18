@@ -308,11 +308,21 @@ void ImdbJsonParser::parseAndAssignDetails(const QJsonDocument& json, const Loca
 
 QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
 {
-    static const QRegularExpression scriptStart(R"(<script(?=[\s/>]))", QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression scriptEnd(R"(</script\s*>)", QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression rawTextStart(
-        R"(<(style|textarea|title|xmp|iframe|noembed|noframes)(?=[\s/>]))",
-        QRegularExpression::CaseInsensitiveOption);
+    const auto findClosingTag = [&html](const QString& tag, decltype(html.size()) from) {
+        const QString closingTag = "</" + tag;
+        auto start = html.indexOf(closingTag, from, Qt::CaseInsensitive);
+        while (start != -1) {
+            auto end = start + closingTag.size();
+            while (end < html.size() && html.at(end).isSpace()) {
+                ++end;
+            }
+            if (end < html.size() && html.at(end) == '>') {
+                return start;
+            }
+            start = html.indexOf(closingTag, start + closingTag.size(), Qt::CaseInsensitive);
+        }
+        return start;
+    };
     decltype(html.size()) offset = 0;
     while ((offset = html.indexOf('<', offset)) != -1) {
         if (html.mid(offset, 4) == "<!--") {
@@ -323,21 +333,25 @@ QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
             offset = commentEnd + 3;
             continue;
         }
-        const auto start = scriptStart.match(html, offset, QRegularExpression::NormalMatch,
-            QRegularExpression::AnchoredMatchOption);
-        if (!start.hasMatch()) {
-            if (offset + 1 >= html.size()) {
-                break;
-            }
-            const QChar next = html.at(offset + 1);
-            if (!next.isLetter() && next != '/' && next != '!' && next != '?') {
-                ++offset;
-                continue;
-            }
-            const auto raw = rawTextStart.match(html, offset, QRegularExpression::NormalMatch,
-                QRegularExpression::AnchoredMatchOption);
-            QChar quote;
+        if (offset + 1 >= html.size()) {
+            break;
+        }
+        const QChar next = html.at(offset + 1);
+        if (!next.isLetter() && next != '/' && next != '!' && next != '?') {
             ++offset;
+            continue;
+        }
+        auto tagEnd = offset + 1;
+        while (tagEnd < html.size() && !html.at(tagEnd).isSpace() && html.at(tagEnd) != '/'
+            && html.at(tagEnd) != '>') {
+            ++tagEnd;
+        }
+        const QString tag = html.mid(offset + 1, tagEnd - offset - 1).toLower();
+        if (tag != "script") {
+            const bool rawText = tag == "style" || tag == "textarea" || tag == "title" || tag == "xmp"
+                                 || tag == "iframe" || tag == "noembed" || tag == "noframes";
+            QChar quote;
+            offset = tagEnd;
             while (offset < html.size()) {
                 const QChar c = html.at(offset++);
                 if (!quote.isNull()) {
@@ -350,19 +364,17 @@ QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
                     break;
                 }
             }
-            if (raw.hasMatch()) {
-                const QRegularExpression rawEnd("</" + raw.captured(1) + R"(\s*>)",
-                    QRegularExpression::CaseInsensitiveOption);
-                const auto end = rawEnd.match(html, offset);
-                if (!end.hasMatch()) {
+            if (rawText) {
+                const auto end = findClosingTag(tag, offset);
+                if (end == -1) {
                     break;
                 }
-                offset = end.capturedEnd();
+                offset = html.indexOf('>', end) + 1;
             }
             continue;
         }
 
-        auto pos = start.capturedEnd();
+        auto pos = tagEnd;
         bool isNextData = false;
         while (pos < html.size() && html.at(pos) != '>') {
             if (html.at(pos).isSpace() || html.at(pos) == '/') {
@@ -414,14 +426,14 @@ QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
         if (pos == html.size()) {
             break;
         }
-        const auto end = scriptEnd.match(html, pos + 1);
-        if (!end.hasMatch()) {
+        const auto end = findClosingTag(tag, pos + 1);
+        if (end == -1) {
             break;
         }
         if (isNextData) {
-            return QJsonDocument::fromJson(html.mid(pos + 1, end.capturedStart() - pos - 1).toUtf8());
+            return QJsonDocument::fromJson(html.mid(pos + 1, end - pos - 1).toUtf8());
         }
-        offset = end.capturedEnd();
+        offset = html.indexOf('>', end) + 1;
     }
     return QJsonDocument{};
 }
