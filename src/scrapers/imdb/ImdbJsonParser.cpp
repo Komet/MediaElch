@@ -310,20 +310,56 @@ QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
 {
     static const QRegularExpression scriptStart(R"(<script(?=[\s/>]))", QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression scriptEnd(R"(</script\s*>)", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression rawTextStart(
+        R"(<(style|textarea|title|xmp|iframe|noembed|noframes)(?=[\s/>]))",
+        QRegularExpression::CaseInsensitiveOption);
     decltype(html.size()) offset = 0;
-    while (true) {
-        const auto start = scriptStart.match(html, offset);
-        const auto commentStart = html.indexOf("<!--", offset);
-        if (commentStart != -1 && (!start.hasMatch() || commentStart < start.capturedStart())) {
-            const auto commentEnd = html.indexOf("-->", commentStart + 4);
+    while ((offset = html.indexOf('<', offset)) != -1) {
+        if (html.mid(offset, 4) == "<!--") {
+            const auto commentEnd = html.indexOf("-->", offset + 4);
             if (commentEnd == -1) {
                 break;
             }
             offset = commentEnd + 3;
             continue;
         }
+        const auto start = scriptStart.match(html, offset, QRegularExpression::NormalMatch,
+            QRegularExpression::AnchoredMatchOption);
         if (!start.hasMatch()) {
-            break;
+            if (offset + 1 >= html.size()) {
+                break;
+            }
+            const QChar next = html.at(offset + 1);
+            if (!next.isLetter() && next != '/' && next != '!' && next != '?') {
+                ++offset;
+                continue;
+            }
+            const auto raw = rawTextStart.match(html, offset, QRegularExpression::NormalMatch,
+                QRegularExpression::AnchoredMatchOption);
+            QChar quote;
+            ++offset;
+            while (offset < html.size()) {
+                const QChar c = html.at(offset++);
+                if (!quote.isNull()) {
+                    if (c == quote) {
+                        quote = {};
+                    }
+                } else if (c == '"' || c == '\'') {
+                    quote = c;
+                } else if (c == '>') {
+                    break;
+                }
+            }
+            if (raw.hasMatch()) {
+                const QRegularExpression rawEnd("</" + raw.captured(1) + R"(\s*>)",
+                    QRegularExpression::CaseInsensitiveOption);
+                const auto end = rawEnd.match(html, offset);
+                if (!end.hasMatch()) {
+                    break;
+                }
+                offset = end.capturedEnd();
+            }
+            continue;
         }
 
         auto pos = start.capturedEnd();
