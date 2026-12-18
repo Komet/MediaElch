@@ -313,6 +313,15 @@ QJsonDocument ImdbJsonParser::extractJsonFromHtml(const QString& html)
     decltype(html.size()) offset = 0;
     while (true) {
         const auto start = scriptStart.match(html, offset);
+        const auto commentStart = html.indexOf("<!--", offset);
+        if (commentStart != -1 && (!start.hasMatch() || commentStart < start.capturedStart())) {
+            const auto commentEnd = html.indexOf("-->", commentStart + 4);
+            if (commentEnd == -1) {
+                break;
+            }
+            offset = commentEnd + 3;
+            continue;
+        }
         if (!start.hasMatch()) {
             break;
         }
