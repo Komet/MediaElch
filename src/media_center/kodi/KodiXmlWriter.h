@@ -2,12 +2,14 @@
 
 #include "data/Actor.h"
 #include "media_center/KodiVersion.h"
+#include "utils/Meta.h"
 
 #include <QByteArray>
 #include <QVector>
 #include <QXmlStreamWriter>
 
 class Ratings;
+struct Poster;
 
 namespace mediaelch {
 namespace kodi {
@@ -25,6 +27,9 @@ public:
 
     bool writeThumbUrlsToNfo() const;
     void setWriteThumbUrlsToNfo(bool writeThumbUrlsToNfo);
+
+protected:
+    bool canWriteThumb(const Poster& poster, elch_ssize_t& bytesWritten) const;
 
 private:
     KodiVersion m_version;

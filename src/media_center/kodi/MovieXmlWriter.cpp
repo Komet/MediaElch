@@ -3,6 +3,7 @@
 #include "data/movie/Movie.h"
 #include "globals/Helper.h"
 #include "media_center/KodiXml.h"
+#include "media_center/kodi/KodiXmlArtwork.h"
 
 #include <QDomComment>
 #include <QDomDocument>
@@ -49,8 +50,16 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
     }
 
     if (writeThumbUrlsToNfo()) {
+        QVector<ArtworkEntry> artworkSupplement;
+        bool artworkOverflow = false;
+        elch_ssize_t posterBytesWritten = 0;
         const auto& posters = m_movie.images().posters();
         for (const Poster& poster : posters) {
+            artworkSupplement.append({ArtworkKind::MoviePoster, poster});
+            if (!canWriteThumb(poster, posterBytesWritten)) {
+                artworkOverflow = true;
+                continue;
+            }
             xml.writeStartElement("thumb");
             QString aspect = poster.aspect.isEmpty() ? "poster" : poster.aspect;
             xml.writeAttribute("aspect", aspect);
@@ -60,15 +69,24 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
         }
 
         if (!m_movie.images().backdrops().isEmpty()) {
+            elch_ssize_t backdropBytesWritten = 0;
             xml.writeStartElement("fanart");
             const auto& backdrops = m_movie.images().backdrops();
             for (const Poster& poster : backdrops) {
+                artworkSupplement.append({ArtworkKind::MovieBackdrop, poster});
+                if (!canWriteThumb(poster, backdropBytesWritten)) {
+                    artworkOverflow = true;
+                    continue;
+                }
                 xml.writeStartElement("thumb");
                 xml.writeAttribute("preview", poster.thumbUrl.toString());
                 xml.writeCharacters(poster.originalUrl.toString());
                 xml.writeEndElement();
             }
             xml.writeEndElement();
+        }
+        if (artworkOverflow) {
+            writeArtworkSupplement(xml, artworkSupplement);
         }
     }
 
