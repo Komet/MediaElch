@@ -56,8 +56,11 @@ TEST_CASE("Movie XML writer for Kodi v18", "[data][movie][kodi][nfo]")
         Movie backdropMovie;
         for (int i = 0; i < ArtworkCount; ++i) {
             Poster poster;
-            poster.originalUrl = QUrl("https://example.test/" + QString(ArtworkUrlLength, 'p'));
-            poster.thumbUrl = poster.originalUrl;
+            poster.originalUrl = QUrl("https://example.test/" + QString(ArtworkUrlLength, 'p') + QString::number(i));
+            poster.thumbUrl = QUrl("https://example.test/preview/" + QString::number(i));
+            poster.aspect = "poster";
+            poster.language = "en";
+            poster.originalSize = QSize(1000, 1500);
             posterMovie.images().addPoster(poster);
             backdropMovie.images().addBackdrop(poster);
         }
@@ -67,12 +70,49 @@ TEST_CASE("Movie XML writer for Kodi v18", "[data][movie][kodi][nfo]")
         const QByteArray posterXml = posterWriter.getMovieXml(true);
         const QByteArray backdropXml = backdropWriter.getMovieXml(true);
 
-        CHECK(posterXml.size() < 65535);
-        CHECK(backdropXml.size() < 65535);
+        const auto posterStart = posterXml.indexOf("<thumb");
+        const auto posterEnd = posterXml.lastIndexOf("</thumb>");
+        REQUIRE(posterStart >= 0);
+        REQUIRE(posterEnd >= posterStart);
+        CHECK(posterXml.mid(posterStart, posterEnd + 8 - posterStart).size() < 65535);
+
+        const auto fanartStart = backdropXml.indexOf("<fanart>");
+        const auto fanartEnd = backdropXml.indexOf("</fanart>", fanartStart);
+        REQUIRE(fanartStart >= 0);
+        REQUIRE(fanartEnd > fanartStart);
+        CHECK(backdropXml.mid(fanartStart, fanartEnd + 9 - fanartStart).size() < 65535);
         CHECK(posterXml.count("<thumb") > 0);
         CHECK(backdropXml.count("<thumb") > 0);
         CHECK(posterXml.count("<thumb") < ArtworkCount);
         CHECK(backdropXml.count("<thumb") < ArtworkCount);
+
+        Movie loadedPosterMovie;
+        QDomDocument posterDocument;
+        REQUIRE(posterDocument.setContent(posterXml));
+        mediaelch::kodi::MovieXmlReader posterReader(loadedPosterMovie);
+        REQUIRE(posterReader.parseNfoDom(posterDocument));
+        const QVector<Poster> loadedPosters = loadedPosterMovie.images().posters();
+        REQUIRE(loadedPosters.size() == ArtworkCount);
+        CHECK(loadedPosters.first().originalUrl == QUrl("https://example.test/" +
+                                                        QString(ArtworkUrlLength, 'p') + "0"));
+        CHECK(loadedPosters.last().originalUrl == QUrl("https://example.test/" +
+                                                       QString(ArtworkUrlLength, 'p') +
+                                                       QString::number(ArtworkCount - 1)));
+        CHECK(loadedPosters.last().thumbUrl == QUrl("https://example.test/preview/999"));
+        CHECK(loadedPosters.last().language == "en");
+        CHECK(loadedPosters.last().originalSize == QSize(1000, 1500));
+
+        Movie loadedBackdropMovie;
+        QDomDocument backdropDocument;
+        REQUIRE(backdropDocument.setContent(backdropXml));
+        mediaelch::kodi::MovieXmlReader backdropReader(loadedBackdropMovie);
+        REQUIRE(backdropReader.parseNfoDom(backdropDocument));
+        const QVector<Poster> loadedBackdrops = loadedBackdropMovie.images().backdrops();
+        REQUIRE(loadedBackdrops.size() == ArtworkCount);
+        CHECK(loadedBackdrops.first().originalUrl == QUrl("https://example.test/" +
+                                                          QString(ArtworkUrlLength, 'p') + "0"));
+        CHECK(loadedBackdrops.last().thumbUrl == QUrl("https://example.test/preview/999"));
+        CHECK(loadedBackdrops.last().originalSize == QSize(1000, 1500));
     }
 
     SECTION("read / write details: Alien 1979")

@@ -3,6 +3,7 @@
 #include "data/tv_show/TvShow.h"
 #include "globals/Helper.h"
 #include "media_center/KodiXml.h"
+#include "media_center/kodi/KodiXmlArtwork.h"
 #include "utils/Meta.h"
 
 #include <QDomDocument>
@@ -214,10 +215,14 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
     KodiXml::writeStringsAsOneTagEach(xml, "tag", m_show.tags());
 
     if (writeThumbUrlsToNfo()) {
+        QVector<ArtworkEntry> artworkSupplement;
+        bool artworkOverflow = false;
         qsizetype posterBytesWritten = 0;
         const auto& posters = m_show.posters();
         for (const Poster& poster : posters) {
+            artworkSupplement.append({ArtworkKind::TvShowPoster, poster});
             if (!canWriteThumb(poster, posterBytesWritten)) {
+                artworkOverflow = true;
                 continue;
             }
             xml.writeStartElement("thumb");
@@ -239,7 +244,9 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
 
         const auto& banners = m_show.banners();
         for (const Poster& banner : banners) {
+            artworkSupplement.append({ArtworkKind::TvShowBanner, banner});
             if (!canWriteThumb(banner, posterBytesWritten)) {
+                artworkOverflow = true;
                 continue;
             }
             xml.writeStartElement("thumb");
@@ -257,38 +264,50 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
 
         const auto& seasonPosters = m_show.seasonPosters(SeasonNumber::NoSeason, true);
         for (const Poster& poster : seasonPosters) {
-            if (poster.season != SeasonNumber::NoSeason && canWriteThumb(poster, posterBytesWritten)) {
-                xml.writeStartElement("thumb");
-                if (!poster.language.isEmpty()) {
-                    xml.writeAttribute("language", poster.language);
-                }
-                xml.writeAttribute("aspect", poster.aspect.isEmpty() ? "poster" : poster.aspect);
-                xml.writeAttribute("season", poster.season.toString());
-                if (!poster.thumbUrl.isEmpty()) {
-                    xml.writeAttribute("preview", poster.thumbUrl.toString());
-                }
-                xml.writeAttribute("type", "season");
-                xml.writeCharacters(poster.originalUrl.toString());
-                xml.writeEndElement();
+            if (poster.season == SeasonNumber::NoSeason) {
+                continue;
             }
+            artworkSupplement.append({ArtworkKind::TvShowSeasonPoster, poster});
+            if (!canWriteThumb(poster, posterBytesWritten)) {
+                artworkOverflow = true;
+                continue;
+            }
+            xml.writeStartElement("thumb");
+            if (!poster.language.isEmpty()) {
+                xml.writeAttribute("language", poster.language);
+            }
+            xml.writeAttribute("aspect", poster.aspect.isEmpty() ? "poster" : poster.aspect);
+            xml.writeAttribute("season", poster.season.toString());
+            if (!poster.thumbUrl.isEmpty()) {
+                xml.writeAttribute("preview", poster.thumbUrl.toString());
+            }
+            xml.writeAttribute("type", "season");
+            xml.writeCharacters(poster.originalUrl.toString());
+            xml.writeEndElement();
         }
 
         const auto& seasonBanners = m_show.seasonBanners(SeasonNumber::NoSeason, true);
         for (const Poster& banner : seasonBanners) {
-            if (banner.season != SeasonNumber::NoSeason && canWriteThumb(banner, posterBytesWritten)) {
-                xml.writeStartElement("thumb");
-                if (!banner.language.isEmpty()) {
-                    xml.writeAttribute("language", banner.language);
-                }
-                xml.writeAttribute("aspect", banner.aspect.isEmpty() ? "poster" : banner.aspect);
-                xml.writeAttribute("season", banner.season.toString());
-                if (!banner.thumbUrl.isEmpty()) {
-                    xml.writeAttribute("preview", banner.thumbUrl.toString());
-                }
-                xml.writeAttribute("type", "season");
-                xml.writeCharacters(banner.originalUrl.toString());
-                xml.writeEndElement();
+            if (banner.season == SeasonNumber::NoSeason) {
+                continue;
             }
+            artworkSupplement.append({ArtworkKind::TvShowSeasonBanner, banner});
+            if (!canWriteThumb(banner, posterBytesWritten)) {
+                artworkOverflow = true;
+                continue;
+            }
+            xml.writeStartElement("thumb");
+            if (!banner.language.isEmpty()) {
+                xml.writeAttribute("language", banner.language);
+            }
+            xml.writeAttribute("aspect", banner.aspect.isEmpty() ? "poster" : banner.aspect);
+            xml.writeAttribute("season", banner.season.toString());
+            if (!banner.thumbUrl.isEmpty()) {
+                xml.writeAttribute("preview", banner.thumbUrl.toString());
+            }
+            xml.writeAttribute("type", "season");
+            xml.writeCharacters(banner.originalUrl.toString());
+            xml.writeEndElement();
         }
 
         if (!m_show.backdrops().isEmpty()) {
@@ -296,7 +315,9 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
             xml.writeStartElement("fanart");
             const auto& backdrops = m_show.backdrops();
             for (const Poster& poster : backdrops) {
+                artworkSupplement.append({ArtworkKind::TvShowBackdrop, poster});
                 if (!canWriteThumb(poster, backdropBytesWritten)) {
+                    artworkOverflow = true;
                     continue;
                 }
                 xml.writeStartElement("thumb");
@@ -312,6 +333,9 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
                 xml.writeEndElement();
             }
             xml.writeEndElement();
+        }
+        if (artworkOverflow) {
+            writeArtworkSupplement(xml, artworkSupplement);
         }
     }
 

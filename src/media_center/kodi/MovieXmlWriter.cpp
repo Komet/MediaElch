@@ -3,6 +3,7 @@
 #include "data/movie/Movie.h"
 #include "globals/Helper.h"
 #include "media_center/KodiXml.h"
+#include "media_center/kodi/KodiXmlArtwork.h"
 
 #include <QDomComment>
 #include <QDomDocument>
@@ -49,10 +50,14 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
     }
 
     if (writeThumbUrlsToNfo()) {
+        QVector<ArtworkEntry> artworkSupplement;
+        bool artworkOverflow = false;
         qsizetype posterBytesWritten = 0;
         const auto& posters = m_movie.images().posters();
         for (const Poster& poster : posters) {
+            artworkSupplement.append({ArtworkKind::MoviePoster, poster});
             if (!canWriteThumb(poster, posterBytesWritten)) {
+                artworkOverflow = true;
                 continue;
             }
             xml.writeStartElement("thumb");
@@ -68,7 +73,9 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
             xml.writeStartElement("fanart");
             const auto& backdrops = m_movie.images().backdrops();
             for (const Poster& poster : backdrops) {
+                artworkSupplement.append({ArtworkKind::MovieBackdrop, poster});
                 if (!canWriteThumb(poster, backdropBytesWritten)) {
+                    artworkOverflow = true;
                     continue;
                 }
                 xml.writeStartElement("thumb");
@@ -77,6 +84,9 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
                 xml.writeEndElement();
             }
             xml.writeEndElement();
+        }
+        if (artworkOverflow) {
+            writeArtworkSupplement(xml, artworkSupplement);
         }
     }
 

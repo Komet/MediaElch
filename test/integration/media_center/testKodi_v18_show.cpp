@@ -55,11 +55,36 @@ TEST_CASE("TV show XML writer for Kodi v18", "[data][tvshow][kodi][nfo]")
         TvShow show;
         for (int i = 0; i < ArtworkCount; ++i) {
             Poster poster;
-            poster.originalUrl = QUrl("https://example.test/" + QString(ArtworkUrlLength, 'p'));
-            poster.thumbUrl = poster.originalUrl;
+            poster.originalUrl = QUrl("https://example.test/" + QString(ArtworkUrlLength, 'p') + QString::number(i));
+            poster.thumbUrl = QUrl("https://example.test/preview/" + QString::number(i));
+            poster.aspect = "poster";
+            poster.language = "en";
+            poster.originalSize = QSize(1000, 1500);
             show.addPoster(poster);
             show.addBackdrop(poster);
         }
+        Poster showBanner;
+        showBanner.originalUrl = QUrl("https://example.test/show/banner/" + QString(ArtworkUrlLength, 'b'));
+        showBanner.thumbUrl = "https://example.test/show/banner-preview";
+        show.addBanner(showBanner);
+
+        Poster seasonPoster;
+        seasonPoster.originalUrl =
+            QUrl("https://example.test/season/poster/" + QString(ArtworkUrlLength, 's'));
+        seasonPoster.thumbUrl = "https://example.test/season/poster-preview";
+        seasonPoster.aspect = "poster";
+        seasonPoster.language = "en";
+        seasonPoster.season = SeasonNumber(5);
+        seasonPoster.originalSize = QSize(1000, 1500);
+        show.addSeasonPoster(SeasonNumber(5), seasonPoster);
+
+        Poster seasonBanner;
+        seasonBanner.originalUrl =
+            QUrl("https://example.test/season/banner/" + QString(ArtworkUrlLength, 'b'));
+        seasonBanner.thumbUrl = "https://example.test/season/banner-preview";
+        seasonBanner.language = "de";
+        seasonBanner.season = SeasonNumber(5);
+        show.addSeasonBanner(SeasonNumber(5), seasonBanner);
 
         mediaelch::kodi::TvShowXmlWriterGeneric writer(mediaelch::KodiVersion(18), show);
         const QByteArray xml = writer.getTvShowXml(true);
@@ -76,6 +101,38 @@ TEST_CASE("TV show XML writer for Kodi v18", "[data][tvshow][kodi][nfo]")
         CHECK(backdrops.count("<thumb") > 0);
         CHECK(posters.count("<thumb") < ArtworkCount);
         CHECK(backdrops.count("<thumb") < ArtworkCount);
+
+        TvShow loadedShow;
+        QDomDocument document;
+        REQUIRE(document.setContent(xml));
+        mediaelch::kodi::TvShowXmlReader reader(loadedShow);
+        REQUIRE(reader.parseNfoDom(document));
+        const QVector<Poster> loadedPosters = loadedShow.posters();
+        const QVector<Poster> loadedBackdrops = loadedShow.backdrops();
+        const QVector<Poster> loadedBanners = loadedShow.banners();
+        const QVector<Poster> loadedSeasonPosters = loadedShow.seasonPosters(SeasonNumber(5));
+        const QVector<Poster> loadedSeasonBanners = loadedShow.seasonBanners(SeasonNumber(5));
+        REQUIRE(loadedPosters.size() == ArtworkCount);
+        REQUIRE(loadedBackdrops.size() == ArtworkCount);
+        REQUIRE(loadedBanners.size() == 1);
+        REQUIRE(loadedSeasonPosters.size() == 1);
+        REQUIRE(loadedSeasonBanners.size() == 1);
+        CHECK(loadedPosters.first().originalUrl == QUrl("https://example.test/" +
+                                                        QString(ArtworkUrlLength, 'p') + "0"));
+        CHECK(loadedPosters.last().thumbUrl == QUrl("https://example.test/preview/999"));
+        CHECK(loadedPosters.last().language == "en");
+        CHECK(loadedPosters.last().originalSize == QSize(1000, 1500));
+        CHECK(loadedBackdrops.last().thumbUrl == QUrl("https://example.test/preview/999"));
+        CHECK(loadedBackdrops.last().originalSize == QSize(1000, 1500));
+        CHECK(loadedBackdrops.first().originalUrl == QUrl("https://example.test/" +
+                                                          QString(ArtworkUrlLength, 'p') + "0"));
+        CHECK(loadedBanners.first().originalUrl == showBanner.originalUrl);
+        CHECK(loadedBanners.first().aspect.isEmpty());
+        CHECK(loadedSeasonPosters.first().originalUrl == seasonPoster.originalUrl);
+        CHECK(loadedSeasonPosters.first().originalSize == seasonPoster.originalSize);
+        CHECK(loadedSeasonBanners.first().originalUrl == seasonBanner.originalUrl);
+        CHECK(loadedSeasonBanners.first().language == seasonBanner.language);
+        CHECK(loadedSeasonBanners.first().aspect.isEmpty());
     }
 
     SECTION("read / write details: Game of Thrones")

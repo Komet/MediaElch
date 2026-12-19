@@ -2,6 +2,7 @@
 
 #include "data/movie/Movie.h"
 #include "log/Log.h"
+#include "media_center/kodi/KodiXmlArtwork.h"
 #include "media_center/kodi/KodiXmlWriter.h"
 
 #include <QDate>
@@ -32,6 +33,7 @@ bool MovieXmlReader::parseNfoDom(QDomDocument domDoc)
         return false;
     }
     QDomElement movieElement = domDoc.elementsByTagName("movie").at(0).toElement();
+    const QVector<ArtworkEntry> artworkSupplement = readArtworkSupplement(movieElement);
     QMap<QString, void (MovieXmlReader::*)(const QDomElement&)> tagParsers;
     // clang-format off
     tagParsers.insert("title",         &MovieXmlReader::simpleString<&Movie::setTitle>);
@@ -62,6 +64,10 @@ bool MovieXmlReader::parseNfoDom(QDomDocument domDoc)
     for (int i = 0; i < nodes.size(); ++i) {
         if (nodes.at(i).isElement()) {
             QDomElement element = nodes.at(i).toElement();
+            if (!artworkSupplement.isEmpty()
+                && (element.tagName() == "thumb" || element.tagName() == "fanart")) {
+                continue;
+            }
             if (tagParsers.contains(element.tagName())) {
                 // call the stored method pointer
                 (this->*tagParsers[element.tagName()])(element);
@@ -152,6 +158,14 @@ bool MovieXmlReader::parseNfoDom(QDomDocument domDoc)
         }
     }
     m_movie.setDirector(directors.join(", "));
+
+    for (const ArtworkEntry& entry : artworkSupplement) {
+        if (entry.kind == ArtworkKind::MoviePoster) {
+            m_movie.images().addPoster(entry.poster);
+        } else if (entry.kind == ArtworkKind::MovieBackdrop) {
+            m_movie.images().addBackdrop(entry.poster);
+        }
+    }
     return true;
 }
 
