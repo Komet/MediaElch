@@ -13,8 +13,8 @@ namespace kodi {
 
 namespace {
 
-constexpr qsizetype MaxArtworkXmlBytes = 60 * 1024;
-constexpr qsizetype ArtworkFormattingAllowance = 32;
+constexpr elch_ssize_t MaxArtworkXmlBytes = 60 * 1024;
+constexpr elch_ssize_t ArtworkFormattingAllowance = 32;
 
 } // namespace
 
@@ -49,7 +49,7 @@ void KodiXmlWriter::setWriteThumbUrlsToNfo(bool writeThumbUrlsToNfo)
     m_writeThumbUrlsToNfo = writeThumbUrlsToNfo;
 }
 
-bool KodiXmlWriter::canWriteThumb(const Poster& poster, qsizetype& bytesWritten) const
+bool KodiXmlWriter::canWriteThumb(const Poster& poster, elch_ssize_t& bytesWritten) const
 {
     QByteArray thumbXml;
     QXmlStreamWriter xml(&thumbXml);
@@ -66,10 +66,17 @@ bool KodiXmlWriter::canWriteThumb(const Poster& poster, qsizetype& bytesWritten)
     xml.writeCharacters(poster.originalUrl.toString());
     xml.writeEndElement();
 
-    const qsizetype additionalBytes = thumbXml.size() + ArtworkFormattingAllowance;
-    if (additionalBytes > MaxArtworkXmlBytes - bytesWritten) {
+    const elch_ssize_t remainingBytes = MaxArtworkXmlBytes - bytesWritten;
+    if (thumbXml.size() > remainingBytes - ArtworkFormattingAllowance) {
         return false;
     }
+    // Kodi's TinyXML serializer expands each literal apostrophe to &apos;.
+    const elch_ssize_t baseBytes = thumbXml.size() + ArtworkFormattingAllowance;
+    const elch_ssize_t apostrophes = thumbXml.count('\'');
+    if (apostrophes > (remainingBytes - baseBytes) / 5) {
+        return false;
+    }
+    const elch_ssize_t additionalBytes = baseBytes + apostrophes * 5;
     bytesWritten += additionalBytes;
     return true;
 }

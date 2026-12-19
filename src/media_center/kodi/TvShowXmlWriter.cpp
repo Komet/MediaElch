@@ -217,7 +217,7 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
     if (writeThumbUrlsToNfo()) {
         QVector<ArtworkEntry> artworkSupplement;
         bool artworkOverflow = false;
-        qsizetype posterBytesWritten = 0;
+        elch_ssize_t posterBytesWritten = 0;
         const auto& posters = m_show.posters();
         for (const Poster& poster : posters) {
             artworkSupplement.append({ArtworkKind::TvShowPoster, poster});
@@ -311,7 +311,7 @@ QByteArray TvShowXmlWriterGeneric::getTvShowXml(bool testMode)
         }
 
         if (!m_show.backdrops().isEmpty()) {
-            qsizetype backdropBytesWritten = 0;
+            elch_ssize_t backdropBytesWritten = 0;
             xml.writeStartElement("fanart");
             const auto& backdrops = m_show.backdrops();
             for (const Poster& poster : backdrops) {

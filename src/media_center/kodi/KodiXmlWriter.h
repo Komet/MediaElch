@@ -2,6 +2,7 @@
 
 #include "data/Actor.h"
 #include "media_center/KodiVersion.h"
+#include "utils/Meta.h"
 
 #include <QByteArray>
 #include <QVector>
@@ -28,7 +29,7 @@ public:
     void setWriteThumbUrlsToNfo(bool writeThumbUrlsToNfo);
 
 protected:
-    bool canWriteThumb(const Poster& poster, qsizetype& bytesWritten) const;
+    bool canWriteThumb(const Poster& poster, elch_ssize_t& bytesWritten) const;
 
 private:
     KodiVersion m_version;

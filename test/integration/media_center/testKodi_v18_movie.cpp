@@ -115,6 +115,50 @@ TEST_CASE("Movie XML writer for Kodi v18", "[data][movie][kodi][nfo]")
         CHECK(loadedBackdrops.last().originalSize == QSize(1000, 1500));
     }
 
+    SECTION("Artwork budget includes Kodi apostrophe escaping")
+    {
+        constexpr int ArtworkCount = 100;
+        Movie movie;
+        for (int i = 0; i < ArtworkCount; ++i) {
+            Poster poster;
+            poster.originalUrl = QUrl("https://example.test/" + QString(400, '\'') + QString::number(i));
+            poster.thumbUrl = QUrl("https://example.test/" + QString(400, '\'') + QString::number(i));
+            movie.images().addPoster(poster);
+            movie.images().addBackdrop(poster);
+        }
+
+        mediaelch::kodi::MovieXmlWriterGeneric writer(mediaelch::KodiVersion(18), movie);
+        const QByteArray xml = writer.getMovieXml(true);
+        const auto fanartStart = xml.indexOf("<fanart>");
+        const auto fanartEnd = xml.indexOf("</fanart>", fanartStart);
+        const auto posterStart = xml.indexOf("<thumb");
+        REQUIRE(posterStart >= 0);
+        REQUIRE(fanartStart > posterStart);
+        REQUIRE(fanartEnd > fanartStart);
+        QByteArray posters = xml.mid(posterStart, fanartStart - posterStart);
+        QByteArray backdrops = xml.mid(fanartStart, fanartEnd + 9 - fanartStart);
+        REQUIRE(posters.contains('\''));
+        REQUIRE(backdrops.contains('\''));
+        CHECK(posters.count("<thumb") > 0);
+        CHECK(posters.count("<thumb") < ArtworkCount);
+        CHECK(backdrops.count("<thumb") > 0);
+        CHECK(backdrops.count("<thumb") < ArtworkCount);
+        posters.replace("'", "&apos;");
+        backdrops.replace("'", "&apos;");
+        CHECK(posters.size() < 65535);
+        CHECK(backdrops.size() < 65535);
+
+        Movie loaded;
+        QDomDocument document;
+        REQUIRE(document.setContent(xml));
+        mediaelch::kodi::MovieXmlReader reader(loaded);
+        REQUIRE(reader.parseNfoDom(document));
+        CHECK(loaded.images().posters().size() == ArtworkCount);
+        CHECK(loaded.images().backdrops().size() == ArtworkCount);
+        CHECK(loaded.images().posters().last().originalUrl == movie.images().posters().last().originalUrl);
+        CHECK(loaded.images().backdrops().last().thumbUrl == movie.images().backdrops().last().thumbUrl);
+    }
+
     SECTION("read / write details: Alien 1979")
     {
         createAndCompareMovie("movie/kodi_v18_Alien_1979.nfo", [](Movie& movie) {

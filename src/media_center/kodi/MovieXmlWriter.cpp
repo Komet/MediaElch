@@ -52,7 +52,7 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
     if (writeThumbUrlsToNfo()) {
         QVector<ArtworkEntry> artworkSupplement;
         bool artworkOverflow = false;
-        qsizetype posterBytesWritten = 0;
+        elch_ssize_t posterBytesWritten = 0;
         const auto& posters = m_movie.images().posters();
         for (const Poster& poster : posters) {
             artworkSupplement.append({ArtworkKind::MoviePoster, poster});
@@ -69,7 +69,7 @@ QByteArray MovieXmlWriterGeneric::getMovieXml(bool testMode)
         }
 
         if (!m_movie.images().backdrops().isEmpty()) {
-            qsizetype backdropBytesWritten = 0;
+            elch_ssize_t backdropBytesWritten = 0;
             xml.writeStartElement("fanart");
             const auto& backdrops = m_movie.images().backdrops();
             for (const Poster& poster : backdrops) {
