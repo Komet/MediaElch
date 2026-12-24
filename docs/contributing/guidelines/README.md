@@ -1,5 +1,5 @@
 # Development Guidelines
 
- - [Architecture Guidelines](./architecture-development.md)
+ - [Architecture Guidelines](./architecture-guidelines.md)
  - [C++ Guidelines](./cpp-development.md)
- - [Qt Guidelines](./qt-development.md)
+ - [Qt Guidelines](./qt-guidelines.md)
