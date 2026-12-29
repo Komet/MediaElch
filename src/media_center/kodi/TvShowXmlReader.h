@@ -1,5 +1,6 @@
 #pragma once
 
+#include "data/Poster.h"
 #include "utils/Meta.h"
 
 #include <QDomDocument>
@@ -18,6 +19,7 @@ public:
 
 private:
     void showThumb(const QDomElement& element);
+    void addShowThumb(Poster poster);
     void showFanartThumb(const QDomElement& element, QString thumbUrl);
 
     TvShow& m_show;

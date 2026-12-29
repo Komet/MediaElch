@@ -4,6 +4,7 @@ add_library(
   KodiVersion.cpp
   kodi/ArtistXmlReader.cpp
   kodi/ArtistXmlWriter.cpp
+  kodi/KodiXmlArtwork.cpp
   kodi/KodiXmlWriter.cpp
   kodi/AlbumXmlReader.cpp
   kodi/EpisodeXmlReader.cpp

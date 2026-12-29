@@ -3,6 +3,7 @@
 #include "data/Poster.h"
 #include "data/tv_show/TvShow.h"
 #include "log/Log.h"
+#include "media_center/kodi/KodiXmlArtwork.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -214,16 +215,42 @@ bool TvShowXmlReader::parseNfoDom(QDomDocument domDoc)
         }
         m_show.addActor(a);
     }
-    for (int i = 0, n = domDoc.elementsByTagName("thumb").size(); i < n; i++) {
-        QString parentTag = domDoc.elementsByTagName("thumb").at(i).parentNode().toElement().tagName();
-        QDomElement thumbElement = domDoc.elementsByTagName("thumb").at(i).toElement();
+    const QDomNodeList tvShowElements = domDoc.elementsByTagName("tvshow");
+    QVector<ArtworkEntry> artworkSupplement;
+    if (!tvShowElements.isEmpty()) {
+        const QDomElement tvShowElement = tvShowElements.at(0).toElement();
+        artworkSupplement = readArtworkSupplement(tvShowElement);
+    }
 
-        if (parentTag == "tvshow") {
-            showThumb(thumbElement);
+    if (artworkSupplement.isEmpty()) {
+        const QDomNodeList thumbs = domDoc.elementsByTagName("thumb");
+        for (int i = 0; i < thumbs.size(); ++i) {
+            const QDomElement thumbElement = thumbs.at(i).toElement();
+            const QString parentTag = thumbElement.parentNode().toElement().tagName();
 
-        } else if (parentTag == "fanart") {
-            QString url = domDoc.elementsByTagName("thumb").at(i).parentNode().toElement().attribute("url");
-            showFanartThumb(thumbElement, url);
+            if (parentTag == "tvshow") {
+                showThumb(thumbElement);
+
+            } else if (parentTag == "fanart") {
+                const QString url = thumbElement.parentNode().toElement().attribute("url");
+                showFanartThumb(thumbElement, url);
+            }
+        }
+    }
+
+    for (const ArtworkEntry& entry : artworkSupplement) {
+        if (entry.kind == ArtworkKind::TvShowPoster) {
+            m_show.addPoster(entry.poster);
+        } else if (entry.kind == ArtworkKind::TvShowBanner) {
+            m_show.addBanner(entry.poster);
+        } else if (entry.kind == ArtworkKind::TvShowSeasonPoster
+                   && entry.poster.season != SeasonNumber::NoSeason) {
+            m_show.addSeasonPoster(entry.poster.season, entry.poster);
+        } else if (entry.kind == ArtworkKind::TvShowSeasonBanner
+                   && entry.poster.season != SeasonNumber::NoSeason) {
+            m_show.addSeasonBanner(entry.poster.season, entry.poster);
+        } else if (entry.kind == ArtworkKind::TvShowBackdrop) {
+            m_show.addBackdrop(entry.poster);
         }
     }
 
@@ -244,24 +271,31 @@ void TvShowXmlReader::showThumb(const QDomElement& element)
     p.aspect = aspect;
 
     if (element.hasAttribute("type") && element.attribute("type").toLower() == "season") {
-        SeasonNumber season = SeasonNumber(element.attribute("season").toInt());
-        if (season != SeasonNumber::NoSeason) {
-            p.season = season;
-            if (aspect == "banner") {
-                m_show.addSeasonBanner(season, p);
-            } else {
-                m_show.addSeasonPoster(season, p);
-            }
+        p.season = SeasonNumber(element.attribute("season").toInt());
+        if (p.season == SeasonNumber::NoSeason) {
+            return;
+        }
+    }
+    addShowThumb(p);
+}
+
+void TvShowXmlReader::addShowThumb(Poster poster)
+{
+    if (poster.season != SeasonNumber::NoSeason) {
+        if (poster.aspect == "banner") {
+            m_show.addSeasonBanner(poster.season, poster);
+        } else {
+            m_show.addSeasonPoster(poster.season, poster);
         }
         return;
     }
 
-    if (aspect == "banner") {
-        m_show.addBanner(p);
+    if (poster.aspect == "banner") {
+        m_show.addBanner(poster);
         return;
     }
 
-    m_show.addPoster(p);
+    m_show.addPoster(poster);
 }
 
 void TvShowXmlReader::showFanartThumb(const QDomElement& element, QString thumbUrl)
