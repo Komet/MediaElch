@@ -329,7 +329,7 @@ void TvShow::scrapeData(mediaelch::scraper::TvScraper* scraper,
                 episode->setCertification(certification);
             }
 
-            clearEpisodes(job->config().details, loadNew);
+            // The merger clears each episode separately to preserve thumbnails without a replacement.
             scraper::copyDetailsToShowEpisodes(*this, scrapedEpisodes, loadNew, job->config().details);
 
             // Update the TV show's episodes in the database after new details have been merged.
